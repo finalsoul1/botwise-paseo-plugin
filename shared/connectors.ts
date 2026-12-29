@@ -3,13 +3,17 @@ import { z } from "zod";
 
 // Connectors built into Botwise: Slack (Socket Mode, an outbound WebSocket), GitHub (notifications, polled) and Jira
 // Cloud (JQL search, polled). Nothing needs a public URL or another service. One connection of each kind per daemon;
-// each bot opts in and says where it listens.
+// each bot controls access and says where it listens.
 export const CONNECTOR_KINDS = ["slack", "github", "jira"] as const;
 export const connectorKindSchema = z.enum(CONNECTOR_KINDS);
 export type ConnectorKind = z.infer<typeof connectorKindSchema>;
 export const CONNECTOR_NAMES: Record<ConnectorKind, string> = { slack: "Slack", github: "GitHub", jira: "Jira" };
 
-// What a bot listens to on each connector. Off by default.
+export function defaultHandleFor(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/, "") || "bot";
+}
+
+// Creation sets Slack defaults; loading older bots preserves their choices.
 export const botConnectorsSchema = z.object({
   // privateChannels: channels where every answer goes to the person who asked, by direct message.
   slack: z.object({ on: z.boolean(), ownerCommands: z.boolean().optional(), handle: z.string().max(40), channels: z.array(z.string().max(40)).max(50), privateChannels: z.array(z.string().max(40)).max(50).optional() }).optional(),

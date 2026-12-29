@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
+import { defaultHandleFor } from "../shared/connectors";
 import { MEMORY_HISTORY_DAYS, type MemoryHistoryRow, memoryHistoryRowSchema } from "../shared/items";
 import { LOOK_AROUND_DEFAULTS, TIDY_UP_DEFAULTS, type Bot, type BotPatch, botPatchSchema, type BotFile, type BotInput, botIdSchema, botInputSchema, botSchema, type FileKind, historyIdSchema, MAX_FILE_CHARS, MAX_HISTORY_VERSIONS, MAX_NOTE_CHARS } from "../shared/bots";
 
@@ -40,8 +41,7 @@ export function fileLimitProblem(name: string, kind: FileKind, text: string): st
   return `Bot ${name}: ${FILE_NAMES[kind]} is ${text.length.toLocaleString("en-US")} characters; the limit is ${MAX_FILE_CHARS.toLocaleString("en-US")}. Shorten it and try again.`;
 }
 
-function newBotId(name: string): string {
-  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "bot";
+function newBotId(slug: string): string {
   const suffix = Array.from(randomBytes(6), (byte) => BASE32[byte % 32]).join("");
   return `${slug}-${suffix}`;
 }
@@ -242,11 +242,18 @@ export class BotStore {
         await this.writeAtomic(join(this.dir(bot.id), "bot.json"), `${JSON.stringify(bot, null, 2)}\n`);
         return bot;
       }
-      const id = newBotId(fields.name);
+      const slug = defaultHandleFor(fields.name);
+      const id = newBotId(slug);
+      const taken = new Set((await this.list()).map((bot) => bot.connectors.slack?.handle.toLowerCase()));
+      let handle = slug;
+      for (let index = 2; taken.has(handle); index++) {
+        const suffix = `-${index}`;
+        handle = slug.slice(0, 40 - suffix.length) + suffix;
+      }
       const dir = this.dir(id);
       // Without a working folder the bot works in its own home folder.
       const home = join(dir, "home");
-      const bot = botSchema.parse({ lookAround: LOOK_AROUND_DEFAULTS, tidyUp: TIDY_UP_DEFAULTS, ...botFields, cwd: cwd?.trim() || home, id, templateId: templateId ?? null, firstRun: true, createdAt: stamp, updatedAt: stamp });
+      const bot = botSchema.parse({ connectors: { slack: { on: true, ownerCommands: false, handle, channels: [] } }, lookAround: LOOK_AROUND_DEFAULTS, tidyUp: TIDY_UP_DEFAULTS, ...botFields, cwd: cwd?.trim() || home, id, templateId: templateId ?? null, firstRun: true, createdAt: stamp, updatedAt: stamp });
       await mkdir(home, { recursive: true });
       await this.writeAtomic(join(dir, FILE_NAMES.soul), soul?.trim() ? `${soul.trim()}\n` : defaultSoul(bot.name, bot.purpose));
       await this.writeAtomic(join(dir, FILE_NAMES.memory), "");
@@ -260,6 +267,11 @@ export class BotStore {
     return this.serialize(async () => {
       const existing = await this.get(id);
       const bot = botSchema.parse({ ...existing, ...botPatchSchema.parse(patch), updatedAt: now.toISOString() });
+      const slack = bot.connectors.slack;
+      if (slack?.on && (!existing.connectors.slack?.on || slack.handle !== existing.connectors.slack.handle)) {
+        if (!/^[a-z0-9][a-z0-9-]{0,39}$/i.test(slack.handle)) throw new Error("Start the Slack handle with a letter or digit. Use only letters, digits and hyphens.");
+        if ((await this.list()).some((other) => other.id !== id && other.connectors.slack?.on && other.connectors.slack.handle.toLowerCase() === slack.handle.toLowerCase())) throw new Error("Another bot uses this Slack handle. Choose a different handle.");
+      }
       this.invalidateTidy(existing, bot);
       await this.writeAtomic(join(this.dir(id), "bot.json"), `${JSON.stringify(bot, null, 2)}\n`);
       return bot;

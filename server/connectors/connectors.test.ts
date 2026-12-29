@@ -112,7 +112,7 @@ describe("Slack", () => {
     expect(slackToEvent(slackEvent({ user: "UBOT" }), ctx)).toBeNull();
     expect(slackToEvent(slackEvent({ type: "message", text: "hi", thread_ts: "90.0" }), ctx)).toBeNull();
     expect(slackToEvent(slackEvent({ type: "message", text: "more detail", thread_ts: "90.0" }), { ...ctx, knownThread: () => true })).not.toBeNull();
-    expect(slackToEvent(slackEvent({ type: "message", channel_type: "im", text: "scout hello" }), ctx)!.thread).toBe("slack:T1:C1:dm");
+    expect(slackToEvent(slackEvent({ type: "message", channel_type: "im", text: "scout hello" }), ctx)!.thread).toBe("slack:T1:C1:100.1:dm");
   });
 
   it("never lets a reply ping a whole channel", () => {
@@ -168,6 +168,42 @@ describe("GitHub and Jira", () => {
 describe("routing", () => {
   let identity = 0;
   const event = (fields: Record<string, unknown> = {}) => ({ eventId: `slack:T1:U1:${++identity}`, account: "slack:T1:U1", kind: "slack" as const, thread: "slack:T1:C1:100.1", where: "#eng", url: null, senderId: "U2", senderName: "Maya", fromOwner: false, text: "scout hi", handle: "scout", scope: "C1", ...fields });
+
+  it("routes independent DM roots and keeps replies on the original bot", async () => {
+    const [first, second] = await Promise.all([bots.save(input), bots.save(input)]);
+    expect(first.connectors.slack).toMatchObject({ on: true, ownerCommands: false, handle: "scout" });
+    expect(second.connectors.slack?.handle).toBe("scout-2");
+    await expect(bots.patch(second.id, { connectors: { slack: { on: true, handle: "SCOUT", channels: [] } } })).rejects.toThrow(/handle/i);
+    const create = vi.fn(async (options: { agentId: string }) => ({ id: options.agentId }));
+    const send = vi.fn(async () => undefined);
+    const host = withWorkspaces({ agents: { create, ref: (id: string) => ({ refresh: async () => ({ agent: { id, archivedAt: null } }), send }) } });
+    const receive = (text: string, ts: string, thread_ts?: string) => {
+      const parsed = slackToEvent(slackEvent({ type: "message", channel_type: "im", user: "U1", text, ts, thread_ts }), { ...ctx, ownerId: "U1" })!;
+      return route({ bots, vault, paseo: () => host as never, log: () => undefined }, event(parsed));
+    };
+    expect((await receive("scout hello", "1.1")).botId).toBe(first.id);
+    expect((await receive("scout-2 hello", "2.2")).botId).toBe(second.id);
+    expect(await receive("more", "3.3", "1.1")).toMatchObject({ botId: first.id, outcome: "continued" });
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a queued DM reply with its named root until the host reconnects", async () => {
+    await bots.save(input);
+    const other = await bots.save({ ...input, name: "Other" });
+    await bots.patch(other.id, { connectors: { slack: { on: true, channels: [], handle: "scout-" } } });
+    const offline = { bots, vault, paseo: () => null, log: () => undefined };
+    const root = slackToEvent(slackEvent({ type: "message", channel_type: "im", text: "scout- hello", user: "U1" }), { ...ctx, ownerId: "U1" })!;
+    expect((await route(offline, event(root))).botId).toBe(other.id);
+    const reply = event({ ...root, text: "more", handle: "more" });
+    expect(await route(offline, reply)).toMatchObject({ botId: other.id, outcome: "queued" });
+    const create = vi.fn(async (options: { agentId: string }) => ({ id: options.agentId }));
+    const send = vi.fn(async () => undefined);
+    const host = withWorkspaces({ agents: { create, ref: (id: string) => ({ refresh: async () => ({ agent: { id, archivedAt: null } }), send }) } });
+    await drainInbox({ ...offline, paseo: () => host as never });
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
 
   it("picks a bot by handle within its places, or the only bot listening", async () => {
     const scout = await bots.save(input);
@@ -292,7 +328,7 @@ describe("review fixes", () => {
 });
 
 describe("replies", () => {
-  it("post only to a thread Botwise started for that same chat, and a DM gets no thread_ts", async () => {
+  it("post only to a thread Botwise started for that same chat, and a legacy DM gets no thread_ts", async () => {
     const calls: Array<{ url: string; body: string }> = [];
     const fetcher = (async (url: string, init: { body: string }) => {
       calls.push({ url, body: init.body });
@@ -310,6 +346,11 @@ describe("replies", () => {
     expect(body).toMatchObject({ channel: "D1" });
     expect(body.thread_ts).toBeUndefined();
     expect(body.text).not.toContain("<!channel>");
+    const threaded = "slack:T1:D1:123.4:dm";
+    await vault.updateState((state) => void (state.threads[threaded] = { botId: "scout-aaaaaa", agentId: "agent-1" }));
+    await seedAsk(threaded, "agent-1");
+    await manager.reply(threaded, ASK, "agent-1", "more", "Scout");
+    expect(JSON.parse(calls[1].body)).toMatchObject({ channel: "D1", thread_ts: "123.4" });
   });
 
   it("asks Jira with a relative time, so the user's time zone does not matter", async () => {

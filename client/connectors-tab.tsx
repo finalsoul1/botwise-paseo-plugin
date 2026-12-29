@@ -1,13 +1,13 @@
-import { openExternalUrl, type PluginScreenProps, useRpc } from "@getpaseo/plugin/client";
+import { openExternalUrl, type PluginScreenProps, type PluginSurfaceProps, useRpc } from "@getpaseo/plugin/client";
 import { copyText, Icon, SettingsSwitch, TextInput, useToast } from "@getpaseo/plugin/client/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Text, View } from "react-native";
 import { type Bot, type BotPatch, type Conversation, patchBotRpc } from "../shared/bots";
 import { prepareDowngradeRpc } from "../shared/workflows";
-import { type BotConnectors, CONNECTOR_NAMES, type ConnectionStatus, type ConnectorKind, connectorsAcknowledgeRpc, connectorsConnectRpc, connectorsDisconnectRpc, connectorsStatusRpc, type Delivery, type InboxEntry, slackManifestRpc, slackManifestUpdatedRpc } from "../shared/connectors";
+import { type BotConnectors, CONNECTOR_NAMES, defaultHandleFor, type ConnectionStatus, type ConnectorKind, connectorsAcknowledgeRpc, connectorsConnectRpc, connectorsDisconnectRpc, connectorsStatusRpc, type Delivery, type InboxEntry, slackManifestRpc, slackManifestUpdatedRpc } from "../shared/connectors";
 import { ConversationList } from "./conversations";
-import { Badge, Button, Chip, errorText, Field, relativeTime, type Styles, Tip } from "./ui";
+import { Badge, Button, Chip, errorText, Field, relativeTime, type Styles, Tip, useStyles } from "./ui";
 
 const ICONS: Record<ConnectorKind, string> = { slack: "MessagesSquare", github: "GitPullRequest", jira: "SquareKanban" };
 const PLACES: Record<ConnectorKind, { label: string; placeholder: string; help: string }> = {
@@ -45,7 +45,7 @@ function InboxRow({ entry, styles, navigation, refresh }: { entry: InboxEntry; s
 }
 
 function howToAsk(kind: ConnectorKind, handle: string): string {
-  if (kind === "slack") return `Mention the Slack app and start with "${handle}", or send it a direct message. Replies in that thread go to the same chat.`;
+  if (kind === "slack") return `Start a DM with "${handle}" or mention the shared app followed by "${handle}". Reply in that thread to continue.`;
   if (kind === "github") return `Comment on an issue or pull request with a line starting "/${handle}".`;
   return `Comment on an issue with a line starting "/${handle}".`;
 }
@@ -83,6 +83,13 @@ function ConnectForm({ kind, styles, onDone }: { kind: ConnectorKind; styles: St
       {kind === "slack" ? (
         <>
           <Text style={styles.small}>1. Create a Slack app from this manifest (it turns on Socket Mode, so nothing needs a public URL). 2. Install it to your workspace and copy the Bot token (xoxb-). 3. Under Basic Information, create an app-level token with connections:write (xapp-). 4. Copy your own member ID from your Slack profile.</Text>
+          {slackManifest.isPending ? <Text style={styles.muted}>Loading Slack manifest…</Text> : null}
+          {slackManifest.error ? (
+            <View style={{ gap: 8 }}>
+              <Text style={styles.danger}>Could not load the Slack manifest: {errorText(slackManifest.error)}</Text>
+              <Button label="Retry manifest" styles={styles} disabled={slackManifest.isFetching} onPress={() => void slackManifest.refetch()} />
+            </View>
+          ) : null}
           {slackManifest.data ? (
             <View style={styles.row}>
               <Button kind="secondary" size="small" icon="Copy" label="Copy manifest" tooltip="Copy the app manifest; paste it when Slack asks how to create the app" styles={styles} onPress={() => void copyText(slackManifest.data.yaml).then(() => toast.show("Manifest copied", { variant: "success" }), (error: unknown) => toast.show(`Couldn't copy: ${errorText(error)}`, { variant: "error" }))} />
@@ -124,7 +131,7 @@ function BotSettings({ bot, kind, styles }: { bot: Bot; kind: ConnectorKind; sty
   const queryClient = useQueryClient();
   const save = useMutation({ mutationFn: (patch: BotPatch) => patchBot({ botId: bot.id, patch }), onSuccess: () => queryClient.invalidateQueries({ queryKey: ["bots"] }) });
   const current = bot.connectors[kind];
-  const defaultHandle = bot.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "bot";
+  const defaultHandle = defaultHandleFor(bot.name);
   const handle = current?.handle || defaultHandle;
   const placesOf = (value: BotConnectors[ConnectorKind]) => (!value ? [] : "channels" in value ? value.channels : "repos" in value ? value.repos : value.projects);
   const [handleText, setHandleText] = useState(handle);
@@ -195,18 +202,52 @@ function PrepareDowngrade({ styles }: { styles: Styles }) {
   );
 }
 
+export function SlackSettingsScreen({ theme, layout }: PluginSurfaceProps) {
+  const styles = useStyles(theme, layout.compact);
+  const read = useRpc(connectorsStatusRpc);
+  const disconnect = useRpc(connectorsDisconnectRpc);
+  const client = useQueryClient();
+  const query = useQuery({ queryKey: ["bots", "connectors"], queryFn: () => read({}), refetchInterval: 10_000 });
+  const refresh = () => void client.invalidateQueries({ queryKey: ["bots", "connectors"] });
+  const status = query.data?.connections.find((connection) => connection.kind === "slack");
+  const [confirm, setConfirm] = useState(false);
+  const off = useMutation({ mutationFn: () => disconnect({ kind: "slack" }), onSuccess: () => { setConfirm(false); refresh(); } });
+  return (
+    <View style={{ gap: 16 }}>
+      <Text accessibilityRole="header" style={styles.title}>One Slack app for all bots</Text>
+      <Text style={styles.body}>Connect once on this computer. New bots join automatically. Manage handles, channels and owner commands in each bot’s Connectors tab.</Text>
+      {query.isPending ? <Text style={styles.muted}>Checking Slack…</Text> : null}
+      {query.error ? <Text style={styles.danger}>{errorText(query.error)}</Text> : null}
+      {status?.error ? <Text style={styles.danger}>{status.error}</Text> : null}
+      {status?.manifestOutdated ? <ManifestUpdate styles={styles} onDone={refresh} /> : null}
+      {status?.connected ? (
+        <View style={styles.card}>
+          <Text style={styles.title}>{status.as} · {status.state}</Text>
+          <Text style={styles.body}>Open the app’s Home tab in Slack to find bot handles. Start a direct message with a handle, then reply in the thread.</Text>
+          {confirm ? <Text style={styles.danger}>Disconnect Slack for every bot? This also removes Slack subscriptions.</Text> : null}
+          <View style={styles.row}>
+            {confirm ? <Button label="Cancel" styles={styles} disabled={off.isPending} onPress={() => setConfirm(false)} /> : null}
+            <Button label={confirm ? "Disconnect for all bots" : "Disconnect Slack"} styles={styles} disabled={off.isPending} onPress={() => confirm ? off.mutate() : setConfirm(true)} />
+          </View>
+          {off.error ? <Text style={styles.danger}>{errorText(off.error)}</Text> : null}
+        </View>
+      ) : status ? <ConnectForm kind="slack" styles={styles} onDone={refresh} /> : null}
+    </View>
+  );
+}
+
 function ConnectorCard({ bot, status, styles, onChange }: { bot: Bot; status: ConnectionStatus; styles: Styles; onChange(): void }) {
   const disconnect = useRpc(connectorsDisconnectRpc);
   const [open, setOpen] = useState(false);
   const off = useMutation({ mutationFn: () => disconnect({ kind: status.kind }), onSuccess: onChange });
   const c = styles.colors;
   const name = CONNECTOR_NAMES[status.kind];
-  const listening = Boolean(bot.connectors[status.kind]?.on);
+  const listening = bot.enabled && Boolean(bot.connectors[status.kind]?.on);
   const tone = status.state === "live" ? c.statusSuccess : status.state === "error" ? c.statusDanger : undefined;
   const stateLabel = !status.connected ? "Not connected" : status.state === "error" ? "Error" : status.state === "connecting" ? "Connecting" : listening ? "Listening" : "Connected";
   return (
     <View style={[styles.card, open ? { borderColor: c.accent } : null]}>
-      <Tip styles={styles} hoverFill={false} tooltip={`${open ? "Hide" : status.connected ? "Show settings for" : "Connect"} ${name}`} accessibilityRole="button" accessibilityState={{ expanded: open }} accessibilityLabel={`${name}. ${stateLabel}`} onPress={() => setOpen(!open)} style={(state) => ({ flexDirection: "row", alignItems: "center", gap: 12, borderRadius: 8, opacity: state.hovered ? 0.85 : 1 })}>
+      <Tip styles={styles} hoverFill={false} tooltip={`${open ? "Hide" : status.connected || status.kind === "slack" ? "Show settings for" : "Connect"} ${name}`} accessibilityRole="button" accessibilityState={{ expanded: open }} accessibilityLabel={`${name}. ${stateLabel}`} onPress={() => setOpen(!open)} style={(state) => ({ flexDirection: "row", alignItems: "center", gap: 12, borderRadius: 8, opacity: state.hovered ? 0.85 : 1 })}>
         <View style={{ width: 32, height: 32, borderRadius: 8, backgroundColor: c.surface2, alignItems: "center", justifyContent: "center" }}>
           <Icon name={ICONS[status.kind]} size={16} color={c.foreground} />
         </View>
@@ -219,8 +260,12 @@ function ConnectorCard({ bot, status, styles, onChange }: { bot: Bot; status: Co
         <Badge label={stateLabel} tone={tone} styles={styles} />
       </Tip>
       {status.error ? <Text style={[styles.danger, { marginTop: 6 }]}>{status.error}</Text> : null}
-      {status.manifestOutdated ? <ManifestUpdate styles={styles} onDone={onChange} /> : null}
-      {open ? (
+      {status.kind === "slack" ? (
+        <>
+          <Text style={styles.small}>Manage the shared app in Paseo Settings → Plugins → Botwise → Slack.</Text>
+          {open ? <BotSettings bot={bot} kind="slack" styles={styles} /> : null}
+        </>
+      ) : open ? (
         status.connected ? (
           <>
             <BotSettings bot={bot} kind={status.kind} styles={styles} />

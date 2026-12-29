@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.31.0] - 2026-12-29
+
+- **Shared Slack setup** lives in Paseo Settings → Plugins → Botwise → Slack. New bots get unique handles and join automatically. Existing bots keep their settings. Owner commands still require opt-in. Ordinary Slack chats require Claude Code.
+- **Slack Home** lists bot handles for the owner. Start a direct message with a handle and reply in its thread to continue. Each new top-level message starts a separate chat and counts toward chat limits. Ambiguous messages prompt authorized senders privately.
+- **Disconnecting Slack** removes subscriptions for all bots. The shared settings screen asks before disconnecting.
+
 ## [0.30.0] - 2026-12-26
 
 - **Slack App Home** shows agents, tasks and waiting approvals. Follow a chat in a private thread, receive completion and failure notices or schedule standups, weekly build reports and pending task summaries.

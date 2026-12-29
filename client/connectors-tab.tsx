@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Text, View } from "react-native";
 import { type Bot, type BotPatch, type Conversation, patchBotRpc } from "../shared/bots";
 import { prepareDowngradeRpc } from "../shared/workflows";
-import { type BotConnectors, CONNECTOR_NAMES, defaultHandleFor, type ConnectionStatus, type ConnectorKind, connectorsAcknowledgeRpc, connectorsConnectRpc, connectorsDisconnectRpc, connectorsStatusRpc, type Delivery, type InboxEntry, slackManifestRpc, slackManifestUpdatedRpc } from "../shared/connectors";
+import { type BotConnectors, CONNECTOR_NAMES, defaultHandleFor, type ConnectionStatus, type ConnectorKind, connectorsAcknowledgeRpc, connectorsConnectRpc, connectorsDisconnectRpc, connectorsStatusRpc, type Delivery, type InboxEntry, slackPairRpc, slackManifestRpc, slackManifestUpdatedRpc } from "../shared/connectors";
 import { ConversationList } from "./conversations";
 import { Badge, Button, Chip, errorText, Field, relativeTime, type Styles, Tip, useStyles } from "./ui";
 
@@ -56,6 +56,14 @@ function splitList(text: string): string[] {
 
 function ConnectForm({ kind, styles, onDone }: { kind: ConnectorKind; styles: Styles; onDone(): void }) {
   const connect = useRpc(connectorsConnectRpc);
+  const pairRpc = useRpc(slackPairRpc);
+  const pairing = useQuery({queryKey:["bots","pair-slack"], queryFn:()=>pairRpc({action:"status"}), enabled:kind === "slack", refetchInterval:query=>query.state.data?.pair ? 2000 : false, gcTime:0});
+  const pair = pairing.data?.pair;
+  const setup = useMutation({mutationFn:pairRpc, onSuccess:(_,input)=>{
+    if (input.action === "start") setFields({});
+    if (input.action === "confirm") onDone();
+    else void pairing.refetch();
+  }, gcTime:0});
   const manifest = useRpc(slackManifestRpc);
   const toast = useToast();
   const [fields, setFields] = useState<Record<string, string>>({});
@@ -63,7 +71,7 @@ function ConnectForm({ kind, styles, onDone }: { kind: ConnectorKind; styles: St
   const slackManifest = useQuery({ queryKey: ["bots", "slack-manifest"], queryFn: () => manifest({}), enabled: kind === "slack" });
   const run = useMutation({
     mutationFn: () => {
-      if (kind === "slack") return connect({ kind, appToken: (fields.appToken ?? "").trim(), botToken: (fields.botToken ?? "").trim(), ownerId: (fields.ownerId ?? "").trim() });
+      if (kind === "slack") throw new Error("Use Slack pairing.");
       if (kind === "github") return connect({ kind, mode: githubMode, ...(githubMode === "token" ? { token: (fields.token ?? "").trim() } : {}) });
       return connect({ kind, site: (fields.site ?? "").trim().replace(/^https?:\/\//, "").replace(/\/.*$/, ""), email: (fields.email ?? "").trim(), token: (fields.token ?? "").trim() });
     },
@@ -82,7 +90,7 @@ function ConnectForm({ kind, styles, onDone }: { kind: ConnectorKind; styles: St
     <View style={{ gap: 12, marginTop: 8 }}>
       {kind === "slack" ? (
         <>
-          <Text style={styles.small}>1. Create a Slack app from this manifest (it turns on Socket Mode, so nothing needs a public URL). 2. Install it to your workspace and copy the Bot token (xoxb-). 3. Under Basic Information, create an app-level token with connections:write (xapp-). 4. Copy your own member ID from your Slack profile.</Text>
+          <Text style={styles.small}>1. Create a Slack app from this manifest (it turns on Socket Mode, so nothing needs a public URL). 2. Install it to your workspace and copy the Bot token (xoxb-). 3. Under Basic Information, create an app-level token with connections:write (xapp-). 4. Send the pairing code to your app in a direct message, then confirm your Slack member ID here.</Text>
           {slackManifest.isPending ? <Text style={styles.muted}>Loading Slack manifest…</Text> : null}
           {slackManifest.error ? (
             <View style={{ gap: 8 }}>
@@ -96,9 +104,21 @@ function ConnectForm({ kind, styles, onDone }: { kind: ConnectorKind; styles: St
               <Button kind="quiet" size="small" icon="ArrowUpRight" label="Create the Slack app" tooltip={slackManifest.data.createUrl} styles={styles} onPress={() => void openExternalUrl(slackManifest.data.createUrl)} />
             </View>
           ) : null}
+          {pair ? <View style={{gap:12}}>
+            <Text style={styles.body}>Send this code to the Slack app in workspace {pair.team}. It expires in five minutes.</Text>
+            <Text selectable style={styles.heading}>{pair.code}</Text>
+            {pair.error ? <Text style={styles.muted}>{pair.error}</Text> : null}
+            {pair.user ? <>
+              <Text style={styles.body}>Member {pair.user} sent the code. Only confirm if this is your own member ID.</Text>
+              <Button styles={styles} label="Confirm Slack owner" disabled={setup.isPending} onPress={()=>setup.mutate({action:"confirm",id:pair.id,user:pair.user!})} />
+            </> : <Text style={styles.muted}>Waiting for your direct message…</Text>}
+            <Button styles={styles} label="Cancel pairing" disabled={setup.isPending} onPress={()=>setup.mutate({action:"cancel",id:pair.id})} />
+          </View> : <>
           {input("botToken", "Bot token", "xoxb-…", true)}
           {input("appToken", "App-level token", "xapp-…", true)}
-          {input("ownerId", "Your Slack member ID", "U0123ABCD", false, "Messages from you are always allowed.")}
+          <Button label="Get pairing code" styles={styles} disabled={setup.isPending || pairing.isFetching} onPress={()=>setup.mutate({action:"start",appToken:fields.appToken?.trim() ?? "",botToken:fields.botToken?.trim() ?? ""})} />
+          </>}
+          {setup.error || pairing.error ? <Text accessibilityRole="alert" style={styles.danger}>{errorText(setup.error ?? pairing.error)}</Text> : null}
         </>
       ) : null}
       {kind === "github" ? (
@@ -119,7 +139,7 @@ function ConnectForm({ kind, styles, onDone }: { kind: ConnectorKind; styles: St
       ) : null}
       <Text style={styles.small}>Tokens stay in a file on this computer that only you can read. Botwise never shows them again or sends them anywhere but {CONNECTOR_NAMES[kind]}.</Text>
       <View style={styles.row}>
-        <Button kind="primary" label={run.isPending ? "Connecting…" : `Connect ${CONNECTOR_NAMES[kind]}`} disabled={run.isPending} styles={styles} onPress={() => run.mutate()} />
+        {kind !== "slack" ? <Button kind="primary" label={run.isPending ? "Connecting…" : `Connect ${CONNECTOR_NAMES[kind]}`} disabled={run.isPending} styles={styles} onPress={() => run.mutate()} /> : null}
       </View>
       {run.error ? <Text style={styles.danger}>{errorText(run.error)}</Text> : null}
     </View>
@@ -210,6 +230,9 @@ export function SlackSettingsScreen({ theme, layout }: PluginSurfaceProps) {
   const query = useQuery({ queryKey: ["bots", "connectors"], queryFn: () => read({}), refetchInterval: 10_000 });
   const refresh = () => void client.invalidateQueries({ queryKey: ["bots", "connectors"] });
   const status = query.data?.connections.find((connection) => connection.kind === "slack");
+  const pairRpc = useRpc(slackPairRpc);
+  const options = useQuery({queryKey:["bots","slack-recovery"], queryFn:()=>pairRpc({action:"status"}), enabled:!!status?.connected});
+  const recovery = useMutation({mutationFn:(enabled:boolean)=>pairRpc({action:"recovery",enabled}),onSuccess:()=>options.refetch()});
   const [confirm, setConfirm] = useState(false);
   const off = useMutation({ mutationFn: () => disconnect({ kind: "slack" }), onSuccess: () => { setConfirm(false); refresh(); } });
   return (
@@ -224,6 +247,8 @@ export function SlackSettingsScreen({ theme, layout }: PluginSurfaceProps) {
         <View style={styles.card}>
           <Text style={styles.title}>{status.as} · {status.state}</Text>
           <Text style={styles.body}>Open the app’s Home tab in Slack to find bot handles. Start a direct message with a handle, then reply in the thread.</Text>
+          <SettingsSwitch label="Recover missed direct messages" hint="From now on, check up to 24 hours of your messages after reconnecting. Commands and buttons are never replayed." value={options.data?.recovery ?? false} disabled={!options.data || recovery.isPending} onValueChange={enabled=>recovery.mutate(enabled)} />
+          {options.error || recovery.error ? <Text accessibilityRole="alert" style={styles.danger}>{errorText(options.error ?? recovery.error)}</Text> : null}
           {confirm ? <Text style={styles.danger}>Disconnect Slack for every bot? This also removes Slack subscriptions.</Text> : null}
           <View style={styles.row}>
             {confirm ? <Button label="Cancel" styles={styles} disabled={off.isPending} onPress={() => setConfirm(false)} /> : null}

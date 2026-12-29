@@ -1,3 +1,5 @@
+import { deadline } from "./deadlines";
+import type { DraftInput } from "./drafts";
 import { PipelineStore } from "./pipeline-store";
 import { Routes } from "./observation-routing";
 import { createHash, randomUUID } from "node:crypto";
@@ -17,13 +19,15 @@ export function commitment(item: unknown, expected: string) {
   const parsed = message.safeParse(item);
   if (!parsed.success || parsed.data.clientMessageId !== expected) return null;
   const quote = parsed.data.text.trim();
-  const match = /^I(?: will|['’]ll) (?!not\b)([^\n"<>]{1,120}?) by (\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d)?Z)[.!]?$/i.exec(quote);
-  if (!match || !Number.isFinite(Date.parse(match[2]))) return null;
-  const due = new Date(match[2]).toISOString();
-  return due.startsWith(match[2].slice(0,-1)) ? { title: match[1], due, quote } : null;
+  const match = /^I(?: will|['’]ll| need to| have to) (?!not\b)([^\n"<>]{1,120}?) (?:by|on|before) (.+)$/i.exec(quote);
+  const meeting = /^I have (?:a |an )?([^\n"<>]{1,100}?(?:meeting|review|presentation|interview|demo)) on (.+)$/i.exec(quote);
+  const dated = match ?? meeting;
+  if (!dated || !dated[1].trim()) return null;
+  const due = deadline(dated[2]);
+  return due ? { title: match ? dated[1].trim() : `Prepare for ${dated[1].trim()}`, due, quote } : null;
 }
-const record = z.object({ key: z.string(), revision: z.number().int().positive(), title: z.string().min(1).max(120), due: z.string().datetime(), quote: z.string().max(300).optional(), source: z.string().optional() });
-const file = preferences.extend({ version: z.literal(1), entries: z.array(record).max(100) });
+const record = z.object({ agent: z.string().optional(), draftState: z.enum(["claimed", "failed", "ready"]).optional(), generated: z.string().max(8000).optional(), key: z.string(), revision: z.number().int().positive(), title: z.string().min(1).max(120), due: z.string().datetime(), quote: z.string().max(300).optional(), source: z.string().optional() });
+const file = preferences.extend({ version: z.literal(1), entries: z.array(record).max(100), seen: z.array(z.string()).max(500).default([]) });
 const snoozes = z.record(z.string(), z.string().datetime());
 const defaults = { version: 1 as const, enabled: false, capture: false, slack: false, entries: [] };
 const day = 86_400_000;
@@ -45,16 +49,70 @@ export class Priorities {
     return config.enabled && config.capture;
   }
   async capture(id: string, agent: string, turn: string, item: unknown, messageId: string) {
+    const parsed = message.safeParse(item);
+    if (!parsed.success || parsed.data.clientMessageId !== messageId) return;
+    const text = parsed.data.text.trim();
     const found = commitment(item, messageId);
-    if (!found || Date.parse(found.due) <= Date.now()) return;
+    const correction = /^actually[, ]+(.+?) instead[.!]?$/i.exec(text);
+    const move = /^(?:actually[, ]+)?(?:move|reschedule|change|postpone) (.{1,120}?) to (.+)$/i.exec(text) ?? /^(?:actually[, ]+)?make (it|that) (.+)$/i.exec(text) ?? (correction ? [text, "it", correction[1]] : null);
+    const cancel = /^(?:actually[, ]+)?(?:cancel|drop|forget) (.{1,120}?)[.!]?$/i.exec(text);
+    if (!found && !move && !cancel) return;
+    const due = found?.due ?? (move ? deadline(move[2]) : null);
+    if (!cancel && (!due || Date.parse(due) <= Date.now())) return;
     await this.bots.serialize(async () => {
       if (!await this.canCapture(id)) return;
       const data = await this.read(id);
       const key = `chat:${id}:${digest(JSON.stringify([agent, turn, messageId]))}`;
-      if (data.entries.some(row => row.key === key)) return;
-      data.entries.push({ key, ...found, revision: 1, source: `${agent}:${turn}:${messageId}` });
+      if (data.seen.includes(key) || data.entries.some(row => row.key === key)) return;
+      const title = (found?.title ?? move?.[1] ?? cancel![1]).trim().toLowerCase();
+      const same = data.entries.filter(row => (row.agent === agent || (!row.agent && row.source?.split(":")[0] === agent && !agent.includes(":"))) && (row.title.toLowerCase() === title || (!found && row.title.toLowerCase() === `prepare for ${title}`) || (!found && /^(it|that|this)$/.test(title))));
+      if (same.length > 1 || (!found && !same.length)) return;
+      data.seen = [key, ...data.seen].slice(0,500);
+      const current = same[0];
+      if (cancel) data.entries = data.entries.filter(row => row !== current);
+      else if (current) {
+        current.agent = agent;
+        current.due = due!;
+        current.quote = text;
+        current.source = `${agent}:${turn}:${messageId}`;
+        current.revision++;
+        delete current.generated;
+        delete current.draftState;
+      } else data.entries.push({ key, ...found!, agent, revision: 1, source: `${agent}:${turn}:${messageId}` });
       await this.write(id, data);
     });
+  }
+  async draft(id: string, generate: (input: DraftInput) => Promise<string>, now = Date.now()) {
+    const claim = await this.bots.serialize(async () => {
+      const bot = await this.bots.get(id);
+      const data = await this.read(id);
+      if (!data.enabled || !data.drafts || !bot.enabled || bot.provider !== "claude") return;
+      const entry = data.entries.find(row => !row.draftState && (!row.source || (data.capture && bot.memoryEnabled)) && Date.parse(row.due) > now && Date.parse(row.due) <= now+day);
+      if (!entry) return;
+      const path = join(this.bots.root, "draft-budget.json");
+      const budget = await readJson(path,z.object({ last:z.number(), used:z.number().int().nonnegative() }),{last:0,used:0});
+      if (now < budget.last) throw new Error("Draft clock moved backwards.");
+      const used = Math.floor(now/day) === Math.floor(budget.last/day) ? budget.used : 0;
+      if (used >= 10) return;
+      await this.bots.writeAtomic(path,JSON.stringify({last:now,used:used+1}),0o600);
+      entry.draftState = "claimed";
+      await this.write(id,data);
+      return { ...entry, model:bot.model };
+    });
+    if (!claim) return;
+    let output: string | undefined;
+    try { output = await generate({title:claim.title, due:claim.due, model:claim.model}); }
+    finally {
+      await this.bots.serialize(async () => {
+        const bot = await this.bots.get(id);
+        const data = await this.read(id);
+        const entry = data.entries.find(row => row.key === claim.key && row.revision === claim.revision && row.draftState === "claimed");
+        if (!entry || !bot.enabled || !data.enabled || !data.drafts || bot.model !== claim.model || bot.provider !== "claude" || (entry.source && (!bot.memoryEnabled || !data.capture))) return;
+        entry.draftState = output ? "ready" : "failed";
+        entry.generated = output;
+        await this.write(id,data);
+      });
+    }
   }
   async apply(input: PriorityAction) {
     if (input.action === "list") return;
@@ -71,7 +129,12 @@ export class Priorities {
       if (input.action === "settings") {
         if (input.capture && (!bot.memoryEnabled || !input.enabled)) throw new Error("Enable memory and Today before capturing promises.");
         if (input.capture && (await this.settings()).some(other => other.id !== bot.id && other.capture)) throw new Error("Pilot: turn off capture for the other bot first.");
+        if (input.drafts && bot.provider !== "claude") throw new Error("Private drafts need a Claude bot.");
+        if (!input.enabled || input.drafts === false || (!input.capture && data.capture)) {
+          for (const row of data.entries) { delete row.generated; delete row.draftState; row.revision++; }
+        }
         Object.assign(data, preferences.parse(input));
+        if (!data.enabled) data.drafts = false;
       } else {
         if (!bot.enabled || !data.enabled) throw new Error("Today is off for this bot.");
         const entry = data.entries.find(row => row.key === input.key);
@@ -79,7 +142,7 @@ export class Priorities {
         if (input.action === "delete") data.entries = data.entries.filter(row => row.key !== input.key);
         else {
           if (Date.parse(input.due) <= Date.now()) throw new Error("Choose a future deadline.");
-          if (entry) Object.assign(entry, { title: input.title, due: input.due, revision: entry.revision + 1 });
+          if (entry) Object.assign(entry, { title: input.title, due: input.due, revision: entry.revision + 1, generated: undefined, draftState: undefined });
           else data.entries.push({ key: `manual:${bot.id}:${randomUUID()}`, title: input.title, due: input.due, revision: 1 });
         }
       }
@@ -103,7 +166,7 @@ export class Priorities {
         if (entry.source && (!bot.memoryEnabled || !data.capture)) continue;
         const left = Date.parse(entry.due) - now;
         const draft = left > 0 && left <= day ? `I’m following up on this commitment: ${entry.title}. The deadline is ${entry.due}.` : undefined;
-        rows.set(entry.key, { ...base, ...entry, rank: left <= 0 ? 1 : left <= day ? 0 : 4, reason: left <= 0 ? "Overdue" : left <= day ? "Due within 24 hours" : "Upcoming", draft: slack ? undefined : draft, quote: slack ? undefined : entry.quote, source: slack ? undefined : entry.source });
+        rows.set(entry.key, { ...base, key:entry.key, title:entry.title, revision:entry.revision, due:entry.due, draftState:slack ? undefined : entry.draftState, rank: left <= 0 ? 1 : left <= day ? 0 : 4, reason: left <= 0 ? "Overdue" : left <= day ? "Due within 24 hours" : "Upcoming", draft: slack ? undefined : data.drafts ? entry.generated : draft, quote: slack ? undefined : entry.quote, source: slack ? undefined : entry.source });
       }
       for (const item of await new ItemStore(this.bots).list(bot.id)) {
         if (!isOpen(item.status)) continue;

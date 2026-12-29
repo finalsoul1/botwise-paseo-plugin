@@ -42,6 +42,7 @@ export function Today({ styles }: { styles: Styles }) {
       <Text style={styles.small}>{row.name} · {row.reason}{row.due ? ` · ${new Date(row.due).toLocaleString()}` : ""}</Text>
       <Text style={styles.title}>{row.title}</Text>
       {row.quote ? <Text selectable style={styles.muted}>Source: {row.quote}</Text> : null}
+      {row.draftState && !row.draft ? <Text style={styles.muted}>{row.draftState === "failed" ? "Draft failed. Check Claude sign-in and edit to retry." : "Draft reserved. If interrupted, edit the commitment to try again."}</Text> : null}
       {row.draft ? <Text selectable style={styles.body}>Private draft: {row.draft}</Text> : null}
       <View style={styles.row}>
         <Button styles={styles} disabled={busy} size="small" label="Snooze 1 hour" onPress={() => save.mutate({ action: "snooze", key: row.key, until: new Date(Date.now()+3600000).toISOString() })} />
@@ -53,7 +54,8 @@ export function Today({ styles }: { styles: Styles }) {
       <View style={styles.row}>{bots.map(row => <Chip key={row.id} styles={styles} label={row.name} on={bot.id === row.id} onPress={() => { reset(); select(row.id); }} />)}</View>
       <SettingsSwitch label="Include this bot in Today" value={bot.enabled} disabled={busy} onValueChange={enabled => { reset(); save.mutate({ action: "settings", botId: bot.id, enabled, capture: false, slack: false }); }} />
       {bot.enabled ? <>
-        <SettingsSwitch label="Capture dated promises" hint="Direct owner messages only. Example: I’ll send notes by 2030-05-15T16:00Z. Stores the original sentence locally. Requires memory." disabled={busy || !bot.memory} value={bot.capture} onValueChange={capture => save.mutate({ action: "settings", botId: bot.id, enabled: true, capture, slack: bot.slack })} />
+        <SettingsSwitch label="Capture dated promises" hint="Direct owner messages only. Example: I’ll send notes by Friday. Dates default to 5 PM on the host. Say “Move send notes to Monday” or “Cancel send notes”. Stores the original sentence locally. Requires memory." disabled={busy || !bot.memory} value={bot.capture} onValueChange={capture => save.mutate({ action: "settings", botId: bot.id, enabled: true, capture, slack: bot.slack })} />
+        <SettingsSwitch label="Write private AI drafts" hint="Sends the title and deadline to Claude within 24 hours of the deadline. Uses your Claude plan, up to 10 calls a day across bots. Never sends the draft to Slack." value={!!bot.drafts} disabled={busy} onValueChange={drafts => save.mutate({ action:"settings", botId:bot.id, enabled:true, capture:bot.capture && bot.memory, slack:bot.slack, drafts })} />
         <SettingsSwitch label="Show titles in Slack Home" hint="Requires owner commands. Slack can retain published titles. Refresh Home to see changes." value={bot.slack} disabled={busy} onValueChange={slack => save.mutate({ action: "settings", botId: bot.id, enabled: true, capture: bot.capture && bot.memory, slack })} />
         <Field label="Commitment" styles={styles}><TextInput accessibilityLabel="Commitment" style={styles.input} value={title} onChangeText={setTitle} maxLength={120} /></Field>
         <Field label="Deadline (UTC)" styles={styles}><TextInput accessibilityLabel="Deadline (UTC)" style={styles.input} value={due} onChangeText={setDue} placeholder="2030-05-15T16:00Z" /></Field>

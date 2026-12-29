@@ -288,7 +288,7 @@ export class PipelineRuntime {
     await this.paseo.agents.ref(agent.id).respondToPermission({ requestId: request.id, response: allowed ? { behavior: "allow" } : { behavior: "deny", message: "Non-worktree workflow attempts are read-only. Enable a worktree for write-capable work.", interrupt: true } });
   }
 
-  async completeTurn(agent: PluginHookAgent, turnId: string | null, outcome: { kind: string; error?: { message: string } }): Promise<void> {
+  async completeTurn(agent: PluginHookAgent, turnId: string | null, outcome: { kind: string; error?: { message: string; code?: string } }): Promise<void> {
     if (!isPipelineAgent(agent.metadata) || this.stopped || !turnId) return;
     const identity = marker(agent.metadata);
     const run = await this.store.getRun(identity.runId);
@@ -314,7 +314,7 @@ export class PipelineRuntime {
         return;
       }
     }
-    await this.store.mutateRun(run.id, null, (current) => completeAttempt(current, attempt.id, turnId, state, result, this.now()));
+    await this.store.mutateRun(run.id, null, (current) => completeAttempt(current, attempt.id, turnId, state, result, this.now(), outcome.kind === "failed" ? outcome.error?.code : undefined));
     this.wake();
   }
 

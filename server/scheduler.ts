@@ -91,6 +91,7 @@ export type SchedulerDeps = {
   runAutomation(paseo: PaseoApi, bot: Bot, automation: Automation, slot: Date): Promise<void>;
   lookAround(paseo: PaseoApi, bot: Bot): Promise<unknown>;
   tidyUp(paseo: PaseoApi, bot: Bot): Promise<unknown>;
+  drafts?(bots: Bot[]): Promise<void>;
   followUp?(paseo: PaseoApi, bot: Bot, slot: Date): Promise<unknown>;
   log(line: string): void;
 };
@@ -139,7 +140,9 @@ export class Scheduler {
     if (!paseo || this.ticking) return;
     this.ticking = true;
     try {
-      for (const bot of await this.deps.listBots()) {
+      const bots = await this.deps.listBots();
+      if (this.deps.drafts) this.start("drafts", () => this.deps.drafts!(bots));
+      for (const bot of bots) {
         if (!bot.enabled) continue;
         const rows = await this.deps.automations.list(bot.id).catch(() => []);
         for (const automation of rows) {

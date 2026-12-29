@@ -28,6 +28,7 @@ export const pipelineStepSchema = z.object({
   condition: z.enum(["success", "ended"]).default("success"),
   mapInput: pipelineNameSchema.nullable().default(null),
   botIds: z.array(botIdSchema).max(8).default([]),
+  autoFallback: z.boolean().optional(),
   worktree: z.boolean().default(false),
   executable: absolutePath.nullable().default(null),
   args: z.array(text(2_000)).max(32).default([]),
@@ -40,6 +41,7 @@ export const pipelineStepSchema = z.object({
   reserveCostCents: count(1_000_000).default(100),
 }).strict().superRefine((step, ctx) => {
   const issue = (message: string) => ctx.addIssue({ code: "custom", message });
+  if (step.autoFallback && (step.kind !== "agent" || step.worktree || step.botIds.length < 2)) issue("Automatic fallback requires two read-only bots");
   if (new Set(step.needs).size !== step.needs.length) issue("Duplicate prerequisites");
   if (new Set(step.botIds).size !== step.botIds.length) issue("Duplicate fallback bots");
   if (step.kind === "agent" && (!step.task.trim() || !step.botIds.length)) issue("Agent steps require a task and at least one bot");

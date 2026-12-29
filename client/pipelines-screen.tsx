@@ -109,7 +109,7 @@ function NumberField({ label, value, max, onChange, styles }: { label: string; v
 }
 
 function StepEditor({ step, steps, lists, bots, styles, onChange }: { step: PipelineStep; steps: PipelineStep[]; lists: string[]; bots: PipelineBotChoice[]; styles: Styles; onChange(step: PipelineStep): void }) {
-  const update = (patch: Partial<PipelineStep>) => onChange({ ...step, ...patch });
+  const update = (patch: Partial<PipelineStep>) => onChange({ ...step, ...patch, ...((patch.worktree || patch.botIds) ? { autoFallback: false } : {}) });
   const [args, setArgs] = useState(step.args.join("\n"));
   const [choices, setChoices] = useState(step.choices.join("\n"));
   return <View style={styles.stack}>
@@ -128,7 +128,7 @@ function StepEditor({ step, steps, lists, bots, styles, onChange }: { step: Pipe
       <Disclosure title="Fallback bots and worktree" summary={`${Math.max(0, step.botIds.length - 1)} ordered fallbacks · worktree ${step.worktree ? "on" : "off"}`} styles={styles}>
       {step.botIds.slice(1).map((id, index) => <View key={id} style={styles.row}><Text style={styles.body}>{index + 1}. {bots.find((bot) => bot.id === id)?.name ?? `${id} (unavailable)`}</Text><Button label={`Move fallback ${index + 1} up`} styles={styles} disabled={index === 0} onPress={() => update({ botIds: [step.botIds[0], ...reorderSteps(step.botIds.slice(1), index, -1)] })} /><Button label={`Move fallback ${index + 1} down`} styles={styles} disabled={index === step.botIds.length - 2} onPress={() => update({ botIds: [step.botIds[0], ...reorderSteps(step.botIds.slice(1), index, 1)] })} /><Button label={`Remove fallback ${index + 1}`} kind="quiet" styles={styles} onPress={() => update({ botIds: step.botIds.filter((value) => value !== id) })} /></View>)}
       <SettingsSelect label="Add ordered fallback bot" value="" options={[{ value: "", label: "Choose fallback (optional)" }, ...bots.filter((bot) => !step.botIds.includes(bot.id)).map((bot) => ({ value: bot.id, label: bot.name }))]} onValueChange={(id) => { if (id && step.botIds.length && step.botIds.length < 8) update({ botIds: [...step.botIds, id] }); }} />
-      <Text style={styles.small}>Up to seven fallback bots. A confirmed failed attempt requires your explicit retry before the next bot is used. Unknown attempts cannot retry.</Text>
+      <SettingsSwitch label="Switch on a model limit" hint="For read-only steps with a backup, try the next bot once on a confirmed rate limit. Uses the workflow budget. Other failures require manual review." value={!!step.autoFallback} disabled={step.worktree || step.botIds.length < 2} onValueChange={autoFallback => update({ autoFallback })} />
       <SettingsSwitch label="Use a fresh worktree for each writable attempt" value={step.worktree} onValueChange={(worktree) => update({ worktree })} />
       <Text style={styles.small}>Without a worktree, only Claude read-only plan mode is supported; saved permission-relaxing options are not inherited. Other providers require a worktree. Worktrees do not provide a sandbox.</Text>
       </Disclosure>

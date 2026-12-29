@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.33.0] - 2026-12-30
+
+- **Commitments:** capture dates like Friday or tomorrow at 3 pm. Dates without a time use 5 pm on the host. Move or cancel a matching commitment within the same chat.
+- **Private AI drafts:** opt in under Inbox → Today → Manage priorities. The local Claude CLI receives the title and deadline. Drafts stay private, with up to ten attempts per host per UTC day.
+- **Slack setup:** pair by sending a five-minute code in a direct message and confirming the member ID locally. Existing connections remain valid.
+- **Slack messages:** opt in to recover up to 24 hours of owner DMs after enrollment. Rapid thread replies are grouped. Forwarded text and Slack voice transcripts are treated as context. Commands and buttons are not replayed from history.
+- **Workflow fallback:** opt in to one automatic switch to the first backup bot on a confirmed rate limit for read-only Claude steps. Writable steps and interactive chats are excluded.
+- **Downgrade:** drain pending batches, back up data and disable new options before using an older version.
+
 ## [0.32.0] - 2026-12-29
 
 - **Opt-in pilot:** use an owner session on Paseo 0.23.0. Open Inbox → Today → Manage priorities. Existing bots are not enrolled automatically.

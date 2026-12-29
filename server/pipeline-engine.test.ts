@@ -275,3 +275,17 @@ it("settles oversized root inputs as a visible failed run without offering admis
   expect(readyInstances(run)).toEqual([]);
   expect(validateRun(run).state).toBe("failed");
 });
+
+it("automatically switches once only on structured quota rejection of a read-only primary",()=>{
+  const backup = { ...snapshot, botId:"backup-bbbbbb", model:"other" };
+  const step = { ...agent("review"), botIds:[snapshot.botId,backup.botId], autoFallback:true };
+  const make = () => reserveAttempt(createRun(definition([step]),[snapshot,backup],{},"request",runId,now),"review",firstId,now);
+  const denied = completeAttempt(make(),firstId,"turn","failed","rate_limit",now);
+  expect(denied.state).toBe("failed");
+  const quota = completeAttempt(make(),firstId,"turn","failed","usage",now,"rate_limit");
+  expect(quota.instances[0].fallbackIndex).toBe(1);
+  const next = reserveAttempt(quota,"review",secondId,now);
+  expect(next.attempts[1].botId).toBe(backup.botId);
+  expect(completeAttempt(next,secondId,"second","failed","usage",now,"rate_limit").state).toBe("failed");
+  expect(()=>definition([{...step,worktree:true}])).toThrow();
+});

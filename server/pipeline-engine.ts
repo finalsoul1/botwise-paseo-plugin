@@ -229,7 +229,7 @@ export function beginAttempt(original: PipelineRun, attemptId: string, turnId: s
 }
 
 export type PipelineOutcome = "succeeded" | "failed" | "canceled";
-export function completeAttempt(original: PipelineRun, attemptId: string, turnId: string | null, outcome: PipelineOutcome, result: string | null, now: Clock = new Date()): PipelineRun {
+export function completeAttempt(original: PipelineRun, attemptId: string, turnId: string | null, outcome: PipelineOutcome, result: string | null, now: Clock = new Date(), errorCode?: string): PipelineRun {
   const current = original.attempts.find((attempt) => attempt.id === attemptId);
   if (!current || !active(current)) return original;
   const currentInstance = instanceOf(original, current.instanceId);
@@ -249,6 +249,13 @@ export function completeAttempt(original: PipelineRun, attemptId: string, turnId
   attempt.endedAt = at(now);
   instance.state = outcome;
   instance.result = result;
+  if (outcome === "failed" && errorCode === "rate_limit" && step.autoFallback && !step.worktree && !run.paused && !run.cancelRequested && !attempt.terminationUnconfirmed && instance.fallbackIndex === 0 && !budgetProblem(run, step)) {
+    attempt.note = "Provider rejected the primary model at its limit. Trying the approved read-only backup.";
+    instance.fallbackIndex = 1;
+    instance.state = "waiting";
+    instance.result = null;
+    instance.attemptId = null;
+  }
   return finish(run, now);
 }
 

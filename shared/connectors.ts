@@ -62,6 +62,7 @@ export const inboundEventSchema = z.object({
   privateAsked: z.boolean().optional(),
 });
 export const inboxEntrySchema = z.object({
+  batchUntil: z.number().optional(),
   id: z.string().uuid(), eventId: z.string().min(1).max(2000), account: z.string().min(1).max(1000), kind: connectorKindSchema,
   generation: z.string().uuid().optional(),
   thread: z.string().min(1).max(1000), botId: z.string().nullable(), event: inboundEventSchema.nullable(),
@@ -93,3 +94,15 @@ export const connectorsConnectRpc = defineRpc({ name: "botwise.connectors.connec
 export const connectorsDisconnectRpc = defineRpc({ name: "botwise.connectors.disconnect", input: z.object({ kind: connectorKindSchema }), output: z.object({ ok: z.literal(true) }) });
 export const slackManifestUpdatedRpc = defineRpc({ name: "botwise.connectors.slack.manifest-updated", input: z.object({}), output: z.object({ ok: z.literal(true) }) });
 export const slackManifestRpc = defineRpc({ name: "botwise.connectors.slack.manifest", input: z.object({}), output: z.object({ yaml: z.string(), createUrl: z.string() }) });
+
+export const slackPairRpc = defineRpc({
+  name: "botwise.slack.pair",
+  input: z.discriminatedUnion("action", [
+    z.object({ action:z.literal("start"), appToken:z.string().startsWith("xapp-"), botToken:z.string().startsWith("xoxb-") }),
+    z.object({ action:z.literal("status") }),
+    z.object({ action:z.literal("confirm"), id:z.string().uuid(), user:z.string().min(1) }),
+    z.object({ action:z.literal("cancel"), id:z.string().uuid() }),
+    z.object({ action:z.literal("recovery"), enabled:z.boolean() }),
+  ]),
+  output: z.object({ recovery:z.boolean(), pair:z.object({ id:z.string(), code:z.string(), team:z.string(), user:z.string().nullable(), expires:z.number(), error:z.string().nullable() }).nullable() }),
+});

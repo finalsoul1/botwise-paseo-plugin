@@ -9,6 +9,10 @@ type PaseoApi = PluginHandlerContext["paseo"];
 
 // One message from outside, already parsed by its connector.
 export type InboundEvent = {
+  batch?: boolean;
+  slackGeneration?: string;
+  recoverySince?: number;
+  rejection?: string;
   eventId?: string;
   account?: string;
   kind: ConnectorKind;
@@ -41,6 +45,7 @@ export type RouterDeps = {
   bots: BotStore;
   vault: Vault;
   paseo(): PaseoApi | null;
+  wakeBatch?(at: number): void;
   log(line: string): void;
 };
 
@@ -132,13 +137,17 @@ async function acceptAndDrain(deps: RouterDeps, event: InboundEvent): Promise<Ro
   const known = state.threads[event.thread] ?? (event.kind === "slack" ? state.inbox.find((entry) => entry.thread === event.thread && entry.account === account && entry.phase === "pending") : undefined);
   const bots = await deps.bots.list();
   const bot = known ? bots.find((candidate) => candidate.id === known.botId) : pickBot(bots, event);
-  const rejection = !bot ? "No bot listens there, or several do: name one." : !bot.enabled ? "Bot paused." : !listens(bot, event) ? "Bot no longer listens there." : !mayAsk(bot, event) ? "Sender is not allowed to ask this bot." : !ASKING_MODES[bot.provider.split("/")[0]] ? "Provider has no mode that asks before acting." : null;
-  const accepted = await deps.vault.acceptInbox({ eventId, account, kind: event.kind, thread: event.thread, botId: bot?.id ?? null, event, ...(rejection ? { rejection } : {}) });
+  const rejection = event.rejection ?? (!bot ? "No bot listens there, or several do: name one." : !bot.enabled ? "Bot paused." : !listens(bot, event) ? "Bot no longer listens there." : !mayAsk(bot, event) ? "Sender is not allowed to ask this bot." : !ASKING_MODES[bot.provider.split("/")[0]] ? "Provider has no mode that asks before acting." : null);
+  const accepted = await deps.vault.acceptInbox({ eventId, account, kind: event.kind, thread: event.thread, botId: bot?.id ?? null, event, ...(rejection ? { rejection } : {}) }, event.batch, event.slackGeneration, event.recoverySince);
   return { accepted, rejection, bot };
   });
   const { accepted, rejection, bot } = decision;
   if (!accepted.fresh || !accepted.entry) return { outcome: "queued", botId: bot?.id ?? null, agentId: null, note: "Previously handled identity; no host call was made." };
   if (rejection) return { outcome: !bot ? "no-bot" : !bot.enabled ? "paused" : !listens(bot, event) ? "no-bot" : !mayAsk(bot, event) ? "not-allowed" : "failed", botId: bot?.id ?? null, agentId: null, note: rejection };
+  if (accepted.entry.batchUntil) {
+    deps.wakeBatch?.(accepted.entry.batchUntil);
+    return {outcome:"queued",botId:bot?.id ?? null,agentId:null,note:"Collecting thread replies."};
+  }
   await drainInbox(deps, event.thread);
   const entry = (await deps.vault.state()).inbox.find((candidate) => candidate.id === accepted.entry!.id) ?? accepted.entry;
   return { outcome: entry.phase === "accepted" ? (entry.agentId === entry.desiredAgentId ? "started" : "continued") : entry.phase === "pending" ? "queued" : "failed", botId: entry.botId, agentId: entry.agentId, note: entry.note };
@@ -161,6 +170,7 @@ export async function drainInbox(deps: RouterDeps, thread?: string): Promise<voi
     for (const entry of entries) {
       if (entry.phase === "unknown" && !entry.acknowledged) break;
       if (entry.phase !== "pending") continue;
+      if (entry.batchUntil && Date.now() < entry.batchUntil) { deps.wakeBatch?.(entry.batchUntil); break; }
       await dispatch(deps, entry);
       const latest = (await deps.vault.state()).inbox.find((candidate) => candidate.id === entry.id);
       if (latest?.phase === "unknown" || latest?.phase === "pending") break;

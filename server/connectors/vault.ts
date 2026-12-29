@@ -31,6 +31,7 @@ const slackSubscription = z.object({
 export type Subscription = z.infer<typeof slackSubscription>;
 
 const stateSchema = z.object({
+  recovery: z.object({ generation:z.string(), since:z.number(), through:z.number() }).optional(),
   // Recent dedup identities; protected inbox identities survive normal pruning.
   subscriptions: z.array(slackSubscription).default([]),
   slackSeen: z.record(z.string(), z.string()).default({}),
@@ -146,10 +147,12 @@ export class Vault {
     });
   }
 
-  async acceptInbox(input: Pick<InboxEntry, "eventId" | "account" | "kind" | "thread" | "botId"> & { event: z.infer<typeof inboundEventSchema>; rejection?: string }): Promise<{ fresh: boolean; entry: InboxEntry | null }> {
+  async acceptInbox(input: Pick<InboxEntry, "eventId" | "account" | "kind" | "thread" | "botId"> & { event: z.infer<typeof inboundEventSchema>; rejection?: string }, batch = false, expectedGeneration?: string, recoverySince?: number): Promise<{ fresh: boolean; entry: InboxEntry | null }> {
     const event = inboundEventSchema.parse(input.event);
     return this.updateState(async (state) => {
       const generation = (await this.credentials()).generations?.[input.kind];
+      if (recoverySince !== undefined && (state.recovery?.since !== recoverySince || state.recovery.generation !== generation)) throw new Error("Slack recovery consent changed before acceptance.");
+      if (expectedGeneration && generation !== expectedGeneration) throw new Error("Slack connection changed before acceptance.");
       const existing = state.inbox.find((entry) => entry.eventId === input.eventId);
       if (existing) return { fresh: false, entry: existing };
       const seen = input.kind === "slack" ? state.slackSeen : state.seenComments;
@@ -161,10 +164,24 @@ export class Vault {
       // but do not extend their lifetime or create broad legacy marks for genuinely new identities.
       if (legacy && seen[legacy]) { seen[input.eventId] = seen[legacy]; return { fresh: false, entry: null }; }
       if (!input.eventId.trim() || !input.account.trim()) throw new Error("Connector acceptance requires a stable event and account identity.");
+      const collect = batch && input.kind === "slack" && !input.rejection;
+      const nowMs = Date.now();
+      if (collect) {
+        const last = state.inbox.find(row => row.thread === input.thread);
+        if (last?.phase === "pending" && last.event && last.batchUntil && nowMs < last.batchUntil && last.generation === generation && last.account === input.account && last.botId === input.botId && last.event.senderId === event.senderId && last.event.text.length + event.text.length + 2 <= 8000) {
+          last.event.text += "\n\n" + event.text;
+          last.event.privateAsked ||= event.privateAsked;
+          last.batchUntil = Math.min(Date.parse(last.at)+30000, nowMs+3000);
+          last.updatedAt = new Date(nowMs).toISOString();
+          last.revision++;
+          seen[input.eventId] = last.updatedAt;
+          return {fresh:true,entry:last};
+        }
+      }
       const protectedEntries = state.inbox.filter(protectedInbox);
       if (protectedEntries.length >= 200 || protectedEntries.filter((entry) => entry.thread === input.thread && entry.account === input.account).length >= 20) throw new Error("Connector inbox capacity reached (20 protected per thread, 200 overall). Inspect or acknowledge unknown entries before accepting more.");
       const now = new Date().toISOString();
-      const entry: InboxEntry = { id: randomUUID(), eventId: input.eventId, account: input.account, generation, kind: input.kind, thread: input.thread, botId: input.botId, event, desiredAgentId: randomUUID(), messageId: randomUUID(), agentId: null, phase: input.rejection ? "rejected" : "pending", revision: 1, at: now, updatedAt: now, note: input.rejection ?? null };
+      const entry: InboxEntry = { ...(collect ? {batchUntil:nowMs+3000} : {}), id: randomUUID(), eventId: input.eventId, account: input.account, generation, kind: input.kind, thread: input.thread, botId: input.botId, event, desiredAgentId: randomUUID(), messageId: randomUUID(), agentId: null, phase: input.rejection ? "rejected" : "pending", revision: 1, at: now, updatedAt: now, note: input.rejection ?? null };
       state.inbox.unshift(entry);
       (input.kind === "slack" ? state.slackSeen : state.seenComments)[input.eventId] = now;
       return { fresh: true, entry };

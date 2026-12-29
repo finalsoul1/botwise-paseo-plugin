@@ -1,3 +1,4 @@
+import { writeDraft } from "./server/drafts";
 import { Routes, fingerprint, specialist } from "./server/observation-routing";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -262,6 +263,11 @@ export default function contribute(server: PluginServerContext) {
     listBots: async () => (await getStore()).list(),
     automations: { list: async (botId: string) => (await getStores()).automations.list(botId) } as AutomationStore,
     runAutomation,
+    drafts: async bots => {
+      if (!background) return;
+      const service = new Priorities(await getStore());
+      for (const bot of bots) if (bot.enabled && !stopping) await service.draft(bot.id, writeDraft);
+    },
     lookAround: async (paseo, bot) => {
       const { bots, automations, items } = await getStores();
       return lookAround(paseo, bots, automations, bot, new Date(), (await items.list(bot.id)).filter((item) => isOpen(item.status)));

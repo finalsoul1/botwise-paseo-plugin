@@ -1,3 +1,4 @@
+import { pipelineListRpc } from "../shared/pipeline-rpc";
 import { useRpc } from "@getpaseo/plugin/client";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -58,6 +59,13 @@ export function AutomationEditor({ botId, automation, styles, onDone }: { botId:
     setRecurrence(recurrenceDrafts[kind] ?? defaultRecurrence(kind));
   };
   const [runIn, setRunIn] = useState(automation?.runIn ?? "home");
+  const [target, setTarget] = useState(automation?.watch ? `${automation.watch.repo}#${automation.watch.number}` : "");
+  const [workflow, setWorkflow] = useState(automation?.watch?.workflow?.id ?? "");
+  const definitions = useRpc(pipelineListRpc);
+  const pipelines = useQuery({ queryKey: ["bots", "watch-workflows"], queryFn: () => definitions({}), enabled: !!target.trim() });
+  const chosen = pipelines.data?.definitions.find(row => row.id === workflow);
+  const match = /^([^#]+)#([1-9]\d*)$/.exec(target.trim());
+  const watch = match ? { repo: match[1], number: Number(match[2]), workflow: chosen ? { id: chosen.id, revision: chosen.revision } : null } : null;
   const [overlapPolicy, setOverlapPolicy] = useState(automation?.overlapPolicy ?? "allow");
   const [after, setAfter] = useState<string[]>(automation?.after ?? []);
   const [folder, setFolder] = useState(automation?.folder ?? "");
@@ -83,10 +91,10 @@ export function AutomationEditor({ botId, automation, styles, onDone }: { botId:
     await queryClient.invalidateQueries({ queryKey: ["bots"] });
     onDone();
   };
-  const submit = useMutation({ mutationFn: () => save({ botId, ...(automation ? { id: automation.id } : {}), name, prompt, schedule: { ...compileRecurrence(recurrence), timezone }, runIn, overlapPolicy, after, folder: runIn !== "home" && folder.trim() ? folder.trim() : null, runtime: runIn !== "home" ? runtime : null, item, active: automation?.active ?? true }), onSuccess: done });
+  const submit = useMutation({ mutationFn: () => save({ botId, ...(automation ? { id: automation.id } : {}), name, prompt, watch, schedule: { ...compileRecurrence(recurrence), timezone }, runIn, overlapPolicy, after, folder: runIn !== "home" && folder.trim() ? folder.trim() : null, runtime: runIn !== "home" ? runtime : null, item, active: automation?.active ?? true }), onSuccess: done });
   const remove = useMutation({ mutationFn: () => act({ botId, id: automation!.id, action: "delete" }), onSuccess: done });
   const scheduleError = recurrenceError(recurrence);
-  const missing = !name.trim() ? "Add a name." : !prompt.trim() ? "Say what it should do." : scheduleError;
+  const missing = target.trim() && (!match || runIn !== "background" || (workflow && !chosen)) ? "Choose background, a repository and PR number, and a current workflow." : !name.trim() ? "Add a name." : !prompt.trim() ? "Say what it should do." : scheduleError;
 
   return (
     <View style={[styles.panel, { marginVertical: 8, gap: 14 }]}>
@@ -144,6 +152,16 @@ export function AutomationEditor({ botId, automation, styles, onDone }: { botId:
         </View>
       </Field>
       {runIn === "background" ? <Text style={styles.small}>A fresh agent each run, hidden from the workspace list. Its final report is posted to Home Chat and starts a reply there.</Text> : null}
+      {runIn === "background" || target ? <>
+        <Field label="Watch GitHub checks" styles={styles} help="Optional. First check saves a baseline. Later changes start work. Scheduled background jobs only; manual runs and webhooks are blocked.">
+          <TextInput accessibilityLabel="Watch GitHub checks" style={styles.input} value={target} onChangeText={setTarget} placeholder="owner/repo#42" autoCapitalize="none" />
+        </Field>
+        {target.trim() ? <>
+          <SettingsSelect label="On change" value={workflow} options={[{ label: "Run this automation", value: "" }, ...(pipelines.data?.definitions ?? []).map(row => ({ label: `${row.name} · revision ${row.revision}`, value: row.id }))]} onValueChange={setWorkflow} />
+          {pipelines.error ? <Text style={styles.danger}>{errorText(pipelines.error)}</Text> : null}
+          {chosen ? <Text style={styles.body}>Only on failure: {chosen.steps[0]?.task}. Saving approves this revision and specialist. One read-only Claude step, one attempt, no schedule. Two starts per host per UTC day.</Text> : null}
+        </> : null}
+      </> : null}
       {runIn === "workspace" ? <Text style={styles.small}>Each run opens as a new tab in this automation's own workspace, reached from the Bots sidebar. No report is sent to Home Chat.</Text> : null}
       {runIn === "home" ? <Text style={styles.small}>Uses the Home Chat's model and permissions. Delivery is tracked, not task completion.</Text> : null}
       <Tip styles={styles} accessibilityRole="button" accessibilityLabel="More options" accessibilityState={{ expanded: moreOpen }} onPress={() => setMoreOpen(!moreOpen)} style={{ paddingVertical: 6, alignSelf: "flex-start" }}>
@@ -156,7 +174,7 @@ export function AutomationEditor({ botId, automation, styles, onDone }: { botId:
       {runIn === "background" ? <Field label="Works on item" styles={styles} help="The report posted to Home Chat names this item, so the bot can update it.">
         <SettingsSelect label="Item" value={item === null ? "none" : String(item)} options={[{ value: "none", label: "No item" }, ...(choices.data?.items ?? []).filter((row) => isOpen(row.status) || row.number === item).map((row) => ({ value: String(row.number), label: `#${row.number} ${row.title}` }))]} onValueChange={(value) => setItem(value === "none" ? null : Number(value))} />
       </Field> : null}
-      {automation ? <WebhookField botId={botId} id={automation.id} styles={styles} /> : null}
+      {automation && !target.trim() ? <WebhookField botId={botId} id={automation.id} styles={styles} /> : null}
       <Field label="Run after" styles={styles} help="Starts once after every selected automation's scheduled run has ended, success or not." details="manual runs do not trigger it, and an unknown run blocks the chain. While it is set, the clock schedule is only a saved fallback.">
         {choices.isPending ? <Text style={styles.small}>Loading this bot's automations…</Text> : null}
         {choices.error ? <Text accessibilityRole="alert" style={styles.danger}>Could not load automations: {errorText(choices.error)}. Existing selections are kept.</Text> : null}

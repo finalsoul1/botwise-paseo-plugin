@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.32.0] - 2026-12-29
+
+- **Opt-in pilot:** use an owner session on Paseo 0.23.0. Open Inbox → Today → Manage priorities. Existing bots are not enrolled automatically.
+- **Commitments:** add deadlines manually or capture explicit UTC promises from direct owner messages for one memory-enabled bot. Private template drafts appear in the last 24 hours. Edit dates or cancel manually.
+- **Today:** rank priorities across bots, snooze for an hour and optionally share titles on the owner’s Slack Home. Slack may retain published titles.
+- **GitHub checks:** watch a pull request from a background schedule. The first check saves a baseline. Unchanged checks skip model calls. Repeated read failures slow checks or pause the schedule until a successful probe.
+- **Specialist reviews:** route failed checks to one approved read-only Claude workflow. Limit automatic reviews to two per host per UTC day, one outstanding at a time.
+- **Downgrade:** back up data, drain active work and remove watched schedules before using an older version. Older versions cannot enforce watch conditions.
+
 ## [0.31.0] - 2026-12-29
 
 - **Shared Slack setup** lives in Paseo Settings → Plugins → Botwise → Slack. New bots get unique handles and join automatically. Existing bots keep their settings. Owner commands still require opt-in. Ordinary Slack chats require Claude Code.

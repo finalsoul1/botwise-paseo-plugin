@@ -1,3 +1,4 @@
+import { ownerContext } from "./proactivity";
 import type { PluginHandlerContext, PluginServerContext } from "@getpaseo/plugin/server";
 import { randomUUID } from "node:crypto";
 import { realpath, stat } from "node:fs/promises";
@@ -52,6 +53,7 @@ export async function canonicalPipelineDefinition(value: PipelineDefinition): Pr
 
 export function applyPipelineAction(run: PipelineRun, raw: PipelineAction): PipelineRun {
   const input = pipelineActionSchema.parse(raw);
+  if (run.requestKey.startsWith("watch:") && (input.action === "retry" || input.action === "rework")) throw new Error("One attempt per observed failure. Start a separate manual review instead.");
   if (run.id !== input.runId || run.revision !== input.expectedRevision) throw new Error("Workflow run revision changed; reload before acting");
   const instance = () => {
     if (!input.instanceId) throw new Error(`${input.action} requires an instanceId`);
@@ -95,10 +97,10 @@ export async function startPipeline(runtime: PipelineRuntime, paseo: Paseo, defi
 
 export function registerPipelineRpcs(server: PluginServerContext, services: Services, getRuntime: () => Promise<PipelineRuntime>): void {
   const handle = withConnection(server, services.connect);
-  handle(pipelineListRpc, async () => {
+  handle(pipelineListRpc, async (_, context) => {
     const runtime = await getRuntime();
     await runtime.initialize();
-    return { definitions: await runtime.store.listDefinitions(), runs: await runtime.store.listRuns(), failures: await runtime.store.listStartFailures(), schedulingBlocked: await runtime.store.schedulingBlocked() };
+    return { definitions: await runtime.store.listDefinitions(), runs: (await runtime.store.listRuns()).filter(run => !run.requestKey.startsWith("watch:") || ownerContext(context)), failures: await runtime.store.listStartFailures(), schedulingBlocked: await runtime.store.schedulingBlocked() };
   });
   handle(pipelineSaveRpc, async ({ definition: raw, expectedRevision }, { paseo }) => {
     const runtime = await getRuntime();
@@ -107,10 +109,14 @@ export function registerPipelineRpcs(server: PluginServerContext, services: Serv
     await freezePipelineBots(runtime.store.bots, paseo, definition);
     return { definition: await runtime.store.saveDefinition(definition, fresh ? null : expectedRevision ?? raw.revision) };
   });
-  handle(pipelineStartRpc, async ({ definitionId, expectedDefinitionRevision, inputs, requestKey }, { paseo }) => ({ run: await startPipeline(await getRuntime(), paseo, definitionId, inputs, requestKey, expectedDefinitionRevision) }));
-  handle(pipelineActionRpc, async (input) => {
+  handle(pipelineStartRpc, async ({ definitionId, expectedDefinitionRevision, inputs, requestKey }, { paseo }) => {
+    if (requestKey.startsWith("watch:")) throw new Error("Reserved check identity.");
+    return { run: await startPipeline(await getRuntime(), paseo, definitionId, inputs, requestKey, expectedDefinitionRevision) };
+  });
+  handle(pipelineActionRpc, async (input, context) => {
     const runtime = await getRuntime();
     await runtime.initialize();
+    if (!ownerContext(context) && (await runtime.store.getRun(input.runId)).requestKey.startsWith("watch:")) throw new Error("Specialist actions require a verified owner.");
     const run = input.action === "cancel" ? await runtime.cancel(input.runId, input.expectedRevision) : await runtime.store.mutateRun(input.runId, input.expectedRevision, (current) => applyPipelineAction(current, input));
     runtime.wake();
     return { run };

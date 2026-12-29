@@ -52,14 +52,14 @@ export function workflowTools(stores: Stores) {
     defineAgentTool({ name: "bot_propose_automation", description: "Propose pausing, resuming, running or deleting an existing automation. The owner confirms in Botwise; no action happens now.", input: z.object({ id: z.string().min(1), action: z.enum(["pause", "resume", "run", "delete"]) }), execute: async (input, { agent }) => {
       const botId = appBot(agent);
       const automation = (await stores.automations.list(botId)).find((row) => row.id === input.id);
-      if (!automation) throw new Error("This automation no longer exists.");
+      if (!automation || automation.watch || automation.runs.some(run => run.observation)) throw new Error("Automation unavailable for proposals.");
       const proposal = await proposals.create(botId, agent.id, `${input.action} automation ${automation.name}`, { kind: "automation", ...input, expected: JSON.stringify(automation) });
       return { text: `Automation change ${proposal.id} awaits owner review in Botwise.` };
     } }),
     defineAgentTool({ name: "bot_propose_automation_save", description: "Propose creating or editing a recurring automation. List existing automations first. New automations start paused after owner approval. Home Chat cannot use independent runtime settings. Background runs post to Home Chat; workspace runs open a new tab in the automation's own workspace each run, without Home delivery.", input: z.object({ id: z.string().optional(), name: z.string().min(1).max(120), prompt: z.string().min(1).max(8_000), schedule: scheduleSchema, runIn: automationSchema.shape.runIn, runtime: automationSchema.shape.runtime.optional() }), execute: async (input, { agent }) => {
       const botId = appBot(agent);
       const current = input.id ? (await stores.automations.list(botId)).find((row) => row.id === input.id) : null;
-      if (input.id && !current) throw new Error("Automation no longer exists.");
+      if (input.id && (!current || current.watch || current.runs.some(run => run.observation))) throw new Error("Automation unavailable for proposals.");
       const proposal = await proposals.create(botId, agent.id, `${input.id ? "Edit" : "Create"} automation ${input.name}`, { kind: "automation-save", ...input, id: input.id ?? null, runtime: input.runtime ?? null, expected: current ? JSON.stringify(current) : null });
       return { text: `Automation ${proposal.id} awaits owner review in Botwise.` };
     } }),

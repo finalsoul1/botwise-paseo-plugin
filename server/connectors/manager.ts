@@ -1,3 +1,6 @@
+import { readChecks, type Observation } from "../observation-routing";
+import type { Watch } from "../../shared/items";
+import { Priorities } from "../proactivity";
 import { execCommand, type PluginHandlerContext } from "@getpaseo/plugin/server";
 import type { Bot } from "../../shared/bots";
 import { CONNECTOR_NAMES, type ConnectInput, type ConnectionStatus, type ConnectorKind } from "../../shared/connectors";
@@ -43,6 +46,8 @@ export class Connectors {
       openSocket?: (url: string) => ConstructorParameters<typeof SlackSocket>[0] extends { open(url: string): infer S } ? S : never;
     },
   ) {}
+
+  priorities() { return new Priorities(this.deps.bots, this.deps.vault); }
 
   private get fetcher(): Fetch {
     return this.deps.fetcher ?? fetch;
@@ -182,6 +187,27 @@ export class Connectors {
   // --- GitHub and Jira polling ---------------------------------------------------------------------------------------
 
   private ghToken: { value: string; at: number } | null = null;
+
+  async githubGeneration() { return (await this.deps.vault.credentials()).generations?.github; }
+
+  async observe(bot: Bot, watch: Watch): Promise<Observation> {
+    const credentials = await this.deps.vault.credentials();
+    const github = credentials.github, generation = credentials.generations?.github;
+    const access = bot.connectors.github;
+    if (!github || !generation || !bot.enabled || !access?.on || !access.repos.some(repo => repo.toLowerCase() === watch.repo)) return { error: "access" };
+    try {
+      const token = await this.githubToken(github);
+      const signal = AbortSignal.timeout(10000);
+      const bounded: Fetch = (url, init) => this.fetcher(url, { ...init, signal, redirect: "error" });
+      const user = await githubRequest<{ login: string }>(bounded, token, "/user");
+      if (user.data?.login?.toLowerCase() !== github.login.toLowerCase()) return { error: "access" };
+      const result = await readChecks(bounded, token, watch, github.login.toLowerCase());
+      if ((await this.deps.vault.credentials()).generations?.github !== generation) return { error: "access" };
+      return { ...result, generation };
+    } catch (error) {
+      return { error: error instanceof Error && /refused the login|no access|no login/i.test(error.message) ? "access" : "transient" };
+    }
+  }
 
   private async githubToken(config: NonNullable<Credentials["github"]>): Promise<string> {
     if (config.mode === "token" && config.token) return config.token;

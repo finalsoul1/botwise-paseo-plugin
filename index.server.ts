@@ -1,3 +1,4 @@
+import { Routes, fingerprint, specialist } from "./server/observation-routing";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import type { PluginHandlerContext, PluginHookAgent, PluginServerContext } from "@getpaseo/plugin/server";
@@ -38,7 +39,9 @@ import { runLabel, runMessage } from "./server/run-message";
 import { startupCleanup, checkWorkspaceAdmission, finishWorkspaceAdmission, checkBotCreation, cleanupLateCreation } from "./server/bot-cleanup";
 import { PipelineStore } from "./server/pipeline-store";
 import { PipelineRuntime, isPipelineAgent } from "./server/pipeline-runtime";
-import { registerPipelineRpcs, startPipeline } from "./server/pipeline-rpc";
+import { registerPipelineRpcs, startPipeline, freezePipelineBots } from "./server/pipeline-rpc";
+import { prioritiesRpc } from "./shared/proactivity";
+import { ownerContext, OwnerMessages, Priorities } from "./server/proactivity";
 import { stopPluginServices } from "./server/shutdown";
 
 type PaseoApi = PluginHandlerContext["paseo"];
@@ -48,7 +51,8 @@ export default function contribute(server: PluginServerContext) {
   let stopping = false;
   let stores: Promise<Stores & { connectors: Connectors }> | null = null;
   const getStores = () => {
-    stores ??= resolveDataRoot().then(async (root) => {
+    const dataDir = (server as PluginServerContext & { dataDir?: string }).dataDir;
+    stores ??= (dataDir ? Promise.resolve(dataDir) : resolveDataRoot()).then(async (root) => {
       console.log(`botwise: data folder ${root}`);
       const bots = new BotStore(root);
       const automations = new AutomationStore(bots);
@@ -60,6 +64,7 @@ export default function contribute(server: PluginServerContext) {
         await automations.recover(bot.id);
         await new WorkerStore(bots, items).recover(bot.id);
       }
+      await automations.reconcileSpecialist(new PipelineStore(bots), true);
       const connectors: Connectors = new Connectors({
         vault: new Vault(join(root, "connectors")),
         bots,
@@ -78,11 +83,27 @@ export default function contribute(server: PluginServerContext) {
     });
     return stores;
   };
+  const messages = new OwnerMessages();
+  const background = (server as PluginServerContext & { paseo?: PaseoApi }).paseo;
   const getStore = async () => (await getStores()).bots;
   let pipelineRuntime: Promise<PipelineRuntime> | null = null;
   const getPipelineRuntime = () => {
     pipelineRuntime ??= getStore().then(async (bots) => {
-      const runtime = new PipelineRuntime(new PipelineStore(bots), { log, startScheduled: async (paseo, definition, key) => { await startPipeline(runtime, paseo, definition.id, {}, key, definition.revision); } });
+      const store = new PipelineStore(bots);
+      const routes = new Routes(bots);
+      const runtime = new PipelineRuntime(store, { log,
+        checkWatch: async run => {
+          const route = await routes.owner(run.requestKey.slice(6));
+          const { automations, connectors } = await getStores();
+          const job = (await automations.list(route.botId)).find(row => row.id === route.automationId);
+          const bot = await bots.get(route.botId);
+          const definition = (await store.listDefinitions()).find(row => row.id === run.definition.id);
+          if (!background || !bot.enabled || !job?.active || !job.watch || !bot.connectors.github?.on || !bot.connectors.github.repos.some(repo => repo.toLowerCase() === job.watch!.repo) || !definition || definition.revision !== run.definition.revision || !route.linked || route.generation !== await connectors.githubGeneration()) throw new Error("Specialist permission or source changed.");
+          specialist(definition);
+          if (fingerprint(await freezePipelineBots(bots, background, definition)) !== route.snapshot) throw new Error("Specialist settings changed.");
+        },
+        reconcile: async () => (await getStores()).automations.reconcileSpecialist(store),
+        startScheduled: async (paseo, definition, key) => { await startPipeline(runtime, paseo, definition.id, {}, key, definition.revision); } });
       await runtime.initialize();
       return runtime;
     });
@@ -144,17 +165,42 @@ export default function contribute(server: PluginServerContext) {
   // One automation run: the prompt goes to the Home Chat or a new chat, and the run is recorded. The slot is
   // claimed before anything starts, so a reload never runs it twice.
   async function runAutomation(paseo: PaseoApi, bot: Bot, automation: Automation, slot: Date, manual = false, webhookBody: string | null = null): Promise<void> {
-    const { automations } = await getStores();
+    const { automations, connectors } = await getStores();
+    if (automation.watch && (!background || manual)) throw new Error("Watched jobs require an owner-capable host and a scheduled check.");
+    const observation = automation.watch && !manual ? await connectors.observe(bot, automation.watch) : undefined;
     let at = new Date().toISOString();
     const childId = automation.runIn !== "home" ? randomUUID() : null;
     const run = { at, status: "running" as const, agentId: childId, outcome: "running" as const, turnId: null, note: webhookBody !== null ? "Started by webhook" : manual ? "Run now" : null };
-    const admission = await automations.admit(bot.id, automation.id, manual ? null : slot.toISOString(), { ...run, phase: automation.runIn === "home" ? "dispatching" : "creating" }, automation.after ?? [], dispatchFingerprint(automation));
+    const admission = await automations.admit(bot.id, automation.id, manual ? null : slot.toISOString(), { ...run, phase: automation.runIn === "home" ? "dispatching" : "creating" }, automation.after ?? [], dispatchFingerprint(automation), observation);
+    if (admission.alert) await notifyItem(server.notifications, bot, `${automation.name} paused`, admission.reason!, `check:${automation.id}:${slot.toISOString()}`, log);
     if (!admission.admitted || !admission.run) {
       if (manual) throw new Error(admission.reason ?? "Run was not admitted.");
       log(`botwise: automation ${automation.id} skipped: ${admission.reason}`);
       return;
     }
     at = admission.run.at;
+    if (observation && "key" in observation && automation.watch) {
+      const target = automation.watch.workflow;
+      const current = await (await getStore()).get(bot.id);
+      const allowed = current.enabled && current.connectors.github?.on && current.connectors.github.repos.some(repo => repo.toLowerCase() === automation.watch!.repo) && observation.generation === await connectors.githubGeneration();
+      if (target) {
+        try {
+          if (!allowed || !background) throw new Error("No current specialist permission.");
+          const finding = `${automation.watch.repo}#${automation.watch.number} at ${observation.head}: checks failed`;
+          await startPipeline(await getPipelineRuntime(), background, target.id, { finding }, `watch:${observation.key}`, target.revision);
+        } catch (error) {
+          const runs = await (await getPipelineRuntime()).store.listRuns();
+          if (!runs.some(row => row.requestKey === `watch:${observation.key}`)) await automations.settleSpecialist(bot.id, automation.id, observation.key, "failed", "Could not start specialist. Review workflow settings and access.");
+          throw error;
+        }
+        return;
+      }
+      if (!allowed) {
+        await automations.finish(bot.id, automation.id, at, { outcome: "failed", note: "GitHub access changed before launch." });
+        return;
+      }
+      automation = { ...automation, prompt: `${automation.prompt}\nObserved ${automation.watch.repo}#${automation.watch.number} at ${observation.head}.` };
+    }
     // Home Chat gets the whole task as a message; other runs get a label, with the task in hidden instructions.
     const prompt = `[Botwise automation "${automation.name}", ${slot.toLocaleString()}]\n${webhookBody !== null ? webhookPrompt(automation.prompt, webhookBody) : automation.prompt}`;
     const runtime = runtimeConfig(automation.runtime ?? bot);
@@ -267,6 +313,7 @@ export default function contribute(server: PluginServerContext) {
     getStores,
     scheduler,
     connect: (paseo) => {
+      paseo = background ?? paseo;
       if (stopping) return;
       livePaseo = paseo;
       webhooksStarted ??= getStores().then(async ({ bots }) => { if ((await webhookSecrets(bots).list()).length) await webhookListener(bots).start(); }).catch((error: unknown) => log(`botwise: webhooks not started: ${error instanceof Error ? error.message : String(error)}`));
@@ -279,6 +326,7 @@ export default function contribute(server: PluginServerContext) {
     afterAnswer: (paseo) => attention.refresh(paseo),
     deliver,
     // A manual run is its own slot; it never takes the place of a scheduled one.
+    probeWatch: async (bot, watch) => (await getStores()).connectors.observe(bot, watch),
     runAutomationNow: async (paseo, bot, automation) => { await runAutomation(paseo, bot, automation, new Date(), true); return true; },
     automationDeleted: async (botId, id) => webhookSecrets(await getStore()).remove(botId, id),
   };
@@ -293,6 +341,16 @@ export default function contribute(server: PluginServerContext) {
     if (!found) return { url: null };
     const port = await webhookListener(bots).start();
     return { url: `http://127.0.0.1:${port}${found.path}` };
+  });
+  server.handle(prioritiesRpc, async (input, context) => {
+    if (!ownerContext(context)) {
+      if (input.action !== "list") throw new Error("This action needs a verified owner session.");
+      return { available: false, bots: [], rows: [] };
+    }
+    const { bots, connectors } = await getStores();
+    const service = connectors.priorities();
+    await service.apply(input);
+    return bots.serialize(async () => ({ available: true, bots: await service.settings(), rows: await service.rows() }));
   });
   registerRpcs(server, services);
   server.handle(toolPolicyRpc, () => ({ blocked: toolPolicy.list() }));
@@ -313,6 +371,7 @@ export default function contribute(server: PluginServerContext) {
   // Hooks run for every agent on the daemon. They check the binding before touching the data folder, so a
   // problem with bot data can only affect bot agents.
   const removers = [
+    ...(background ? [(server.addHook as unknown as (name: string, fn: (payload: { request: Parameters<OwnerMessages["observe"]>[0] }, context: unknown) => Promise<void>) => () => void)("agent.message.before", async ({ request }, context) => messages.observe(request, context))] : []),
     server.addHook("agent.create.before", async ({ request }, { paseo }) => {
       services.connect(paseo);
       checkWorkspaceAdmission(request.workspaceId);
@@ -408,6 +467,14 @@ export default function contribute(server: PluginServerContext) {
       if (!deliversHome && bound.source === "app" && outcome.kind !== "canceled") await bots.recordResult(bot.id, agent.id, outcome.kind === "failed");
       // One line per finished owner-chat turn in the bot's daily log, for bot_search_chats. Never fails the turn.
       if (ownerStarted(bound, agent.metadata) && bot.memoryEnabled && outcome.kind === "completed") {
+        if (background && turnId) {
+          const service = new Priorities(bots);
+          if (await service.canCapture(bot.id)) {
+            const page = await background.agents.ref(agent.id).timeline.refetch({ direction: "tail", limit: 1, wholeTurns: true });
+            if (page.error) log("botwise: owner message unavailable for Today");
+            else for (const entry of page.entries) if (entry.turnId === turnId) await messages.complete(service, bot.id, agent.id, turnId, entry.item);
+          }
+        }
         void lastTurnText(paseo, agent.id, turnId).then((text) => new MemoryFiles(bots).logTurn(bot.id, { at: new Date(), chat: agent.title ?? "Chat", text })).catch((error: unknown) => log(`botwise: daily log not written: ${error instanceof Error ? error.message : String(error)}`));
       }
       // A chat with the bot happened today (memory upkeep runs after such a day), and its first run is over.

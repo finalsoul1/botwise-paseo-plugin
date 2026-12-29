@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { ASKING_MODES, listens, mayAsk, type InboundEvent } from "./router";
 import { checkQuestions, observeChannel, type MonitorContext } from "./slack-monitor";
 import { controlAgent } from "./slack-control";
 import { githubRequest } from "./github";
@@ -56,13 +57,28 @@ export class SlackOperations {
     return host;
   }
 
+  async askWhichBot(event: InboundEvent) {
+    const choices = (await this.connection.bots.list()).filter((bot) => bot.enabled && listens(bot, event) && mayAsk(bot, event) && ASKING_MODES[bot.provider.split("/")[0]]);
+    if (!choices.length) return;
+    const [, , channel, ts] = event.thread.split(":");
+    const handles = choices.slice(0, 40).map((bot) => bot.connectors.slack!.handle).join(", ");
+    const prompt = `Which bot? Start your message with a handle: ${handles}.`;
+    if (event.scope === "dm") await slackReply(this.fetcher, this.connection.config.botToken, channel, ts, escapeText(prompt));
+    else await slackDm(this.fetcher, this.connection.config.botToken, event.senderId, escapeText(prompt));
+  }
+
   private async home() {
     const { config, bots } = this.connection;
-    const enabled = (await bots.list()).filter(active);
+    const available = (await bots.list()).filter((bot) => bot.enabled && bot.connectors.slack?.on);
+    const enabled = available.filter(active);
     const blocks: unknown[] = [
       { type: "header", text: { type: "plain_text", text: "Botwise" } },
       { type: "actions", elements: [{ type: "button", action_id: "refresh", text: { type: "plain_text", text: "Refresh" }, value: "home:refresh" }] },
     ];
+    if (available.length) {
+      const rows = available.slice(0, 20).map((bot) => `${bot.connectors.slack!.handle} · ${bot.name}${ASKING_MODES[bot.provider.split("/")[0]] ? "" : " (chat unavailable)"}`);
+      blocks.push(section(["Start a DM with a handle. Reply in its thread to continue.", ...rows, ...(available.length > 20 ? ["Showing 20 bots. Open Botwise for the rest."] : [])].join("\n")));
+    }
     if (!enabled.length) blocks.push(section("Enable Allow owner commands in a bot’s Slack settings to see its work here."));
     const agents = enabled.length ? await allAgents(this.host()) : [];
     for (const bot of enabled.slice(0, 20)) {

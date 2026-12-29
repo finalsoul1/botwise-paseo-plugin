@@ -103,9 +103,9 @@ export class Connectors {
     return { bots: this.deps.bots, vault: this.deps.vault, paseo: () => this.paseoApi, log: this.deps.log };
   }
 
-  private async handle(event: InboundEvent): Promise<void> {
+  private async handle(event: InboundEvent) {
     this.live[event.kind].lastEventAt = new Date().toISOString();
-    await route(this.routeDeps(), event);
+    return route(this.routeDeps(), event);
   }
 
   // --- Slack ------------------------------------------------------------------------------------------------------
@@ -146,12 +146,13 @@ export class Connectors {
   }
 
   async onSlackPayload(config: NonNullable<Credentials["slack"]>, payload: Record<string, unknown>): Promise<void> {
-    if (await this.operations?.receive(payload)) return;
+    const operations = this.operations;
+    if (await operations?.receive(payload)) return;
     // Filter first, so channel chatter costs no file write and no user lookup.
     const state = await this.deps.vault.state();
     const userId = ((payload.event as { user?: string } | undefined)?.user) ?? "";
     let name = userId;
-    const parsed = slackToEvent(payload as never, { botUserId: config.botUserId, ownerId: config.ownerId, userName: () => userId, knownThread: (key) => Boolean(state.threads[key]) });
+    const parsed = slackToEvent(payload as never, { botUserId: config.botUserId, ownerId: config.ownerId, userName: () => userId, knownThread: (key) => Boolean(state.threads[key]) || state.inbox.some((entry) => entry.thread === key && entry.phase === "pending") });
     if (!parsed) return;
     const eventId = typeof payload.event_id === "string" ? payload.event_id.trim() : "";
     if (!eventId) throw new Error("Slack event has no stable event_id; it was not accepted.");
@@ -160,7 +161,9 @@ export class Connectors {
     const identity = `${account}:${eventId}`;
     if (state.slackSeen[identity] || state.inbox.some((entry) => entry.eventId === identity)) return;
     if (userId) name = await this.slackName(config.botToken, userId);
-    await this.handle({ ...parsed, senderName: name, eventId: identity, account });
+    const event = { ...parsed, senderName: name, eventId: identity, account };
+    const result = await this.handle(event);
+    if (result.outcome === "no-bot" && !state.threads[event.thread]) await operations?.askWhichBot(event);
   }
 
   // Button clicks: the team must be the connected one; who clicked is decided by each action's own owner check.

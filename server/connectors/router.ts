@@ -60,8 +60,10 @@ function listeningBots(bots: readonly Bot[], event: Pick<InboundEvent, "kind" | 
 
 export function pickBot(bots: readonly Bot[], event: Pick<InboundEvent, "kind" | "handle" | "scope">): Bot | null {
   const listening = listeningBots(bots, event);
-  const named = event.handle ? listening.find((bot) => bot.connectors[event.kind]?.handle.toLowerCase() === event.handle!.toLowerCase()) : undefined;
-  if (named) return named;
+  const named = event.handle ? bots.filter((bot) => bot.connectors[event.kind]?.handle.toLowerCase() === event.handle!.toLowerCase()) : [];
+  const matches = named.filter((bot) => listening.includes(bot));
+  if (event.kind === "slack" && named.length) return matches.length === 1 ? matches[0] : null;
+  if (matches.length) return matches[0];
   // On GitHub and Jira a handle is an explicit /command; on Slack it is only the message's first word, which may not
   // be a handle at all, so Slack falls back to the only bot listening.
   if (event.handle && event.kind !== "slack") return null;
@@ -126,7 +128,8 @@ async function acceptAndDrain(deps: RouterDeps, event: InboundEvent): Promise<Ro
   const { eventId, account } = event;
   const decision = await lockThread(`${event.thread}:accept`, async () => {
   const state = await deps.vault.state();
-  const known = state.threads[event.thread];
+  // The first accepted message owns the Slack thread even before Paseo creates its chat.
+  const known = state.threads[event.thread] ?? (event.kind === "slack" ? state.inbox.find((entry) => entry.thread === event.thread && entry.account === account && entry.phase === "pending") : undefined);
   const bots = await deps.bots.list();
   const bot = known ? bots.find((candidate) => candidate.id === known.botId) : pickBot(bots, event);
   const rejection = !bot ? "No bot listens there, or several do: name one." : !bot.enabled ? "Bot paused." : !listens(bot, event) ? "Bot no longer listens there." : !mayAsk(bot, event) ? "Sender is not allowed to ask this bot." : !ASKING_MODES[bot.provider.split("/")[0]] ? "Provider has no mode that asks before acting." : null;
@@ -134,7 +137,7 @@ async function acceptAndDrain(deps: RouterDeps, event: InboundEvent): Promise<Ro
   return { accepted, rejection, bot };
   });
   const { accepted, rejection, bot } = decision;
-  if (!accepted.entry) return { outcome: "queued", botId: bot?.id ?? null, agentId: null, note: "Previously handled identity; no host call was made." };
+  if (!accepted.fresh || !accepted.entry) return { outcome: "queued", botId: bot?.id ?? null, agentId: null, note: "Previously handled identity; no host call was made." };
   if (rejection) return { outcome: !bot ? "no-bot" : !bot.enabled ? "paused" : !listens(bot, event) ? "no-bot" : !mayAsk(bot, event) ? "not-allowed" : "failed", botId: bot?.id ?? null, agentId: null, note: rejection };
   await drainInbox(deps, event.thread);
   const entry = (await deps.vault.state()).inbox.find((candidate) => candidate.id === accepted.entry!.id) ?? accepted.entry;

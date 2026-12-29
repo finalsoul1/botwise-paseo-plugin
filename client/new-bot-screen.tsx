@@ -27,6 +27,7 @@ export function NewBotScreen({ theme, layout, params, openScreen }: PluginScreen
         </Text>
         {template ? <Text style={styles.muted}>{template.firstChat}</Text> : null}
       </View>
+      <Text style={styles.small}>New bots join the shared Slack app when connected. Owner commands start off. Change access in Connectors.</Text>
       <BotForm key={template?.id ?? "scratch"} template={template} styles={styles} onCancel={() => openScreen({ screenId: "bots" })} onSaved={(bot) => openScreen({ screenId: "bot", params: { botId: bot.id } })} />
       {!template ? (
         <Tip styles={styles} tooltip="Start from a ready-made job" accessibilityRole="button" accessibilityLabel="Browse templates" onPress={() => openScreen({ screenId: "templates" })} style={[styles.card, { flexDirection: "row", alignItems: "center", gap: 12 }]}>

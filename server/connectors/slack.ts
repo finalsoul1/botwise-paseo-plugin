@@ -131,11 +131,11 @@ export function slackToEvent(
   if (event.subtype || event.bot_id || event.user === ctx.botUserId) return null;
   const isDm = event.channel_type === "im";
   const threadTs = event.thread_ts ?? event.ts;
-  const thread = `slack:${payload.team_id ?? "T"}:${event.channel}:${isDm ? "dm" : threadTs}`;
+  const thread = `slack:${payload.team_id ?? "T"}:${event.channel}:${threadTs}${isDm ? ":dm" : ""}`;
   const mention = event.type === "app_mention" || (event.text ?? "").includes(`<@${ctx.botUserId}>`);
   if (event.type === "message" && !isDm && (mention || !ctx.knownThread(thread))) return null;
   const text = (event.text ?? "").replace(new RegExp(`<@${ctx.botUserId}>`, "g"), "").trim();
-  const handle = /^\/?([a-z0-9][a-z0-9-]{0,39})\b/i.exec(text)?.[1] ?? null;
+  const handle = /^\/?([a-z0-9][a-z0-9-]{0,39})(?![a-z0-9_-])/i.exec(text)?.[1] ?? null;
   return {
     kind: "slack",
     thread,

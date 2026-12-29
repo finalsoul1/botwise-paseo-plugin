@@ -98,9 +98,9 @@ For code changes the bot starts a worker, only from a chat you started: a new ag
 
 ## Reach it from Slack, GitHub or Jira
 
-Botwise connects to Slack, GitHub and Jira itself, from this computer; nothing else is needed. In the **Connectors** tab, connect each once (for all bots), then turn it on per bot with a handle and the places it listens:
+Botwise connects to Slack, GitHub and Jira itself, from this computer; nothing else is needed. Connect Slack once in **Paseo Settings → Plugins → Botwise → Slack**. Connect GitHub and Jira from a bot’s **Connectors** tab. Each connection serves every bot on this computer.
 
-- **Slack**: create a Slack app from the manifest Botwise gives you (Socket Mode, no public URL), then paste its bot token (`xoxb-`), app-level token (`xapp-`) and your member ID. Mention the app in a channel, starting with the bot's handle, or send it a direct message. Later replies in that thread reach the same chat.
+- **Slack**: create a Slack app from the manifest Botwise gives you (Socket Mode, no public URL), then paste its bot token (`xoxb-`), app-level token (`xapp-`) and your member ID. New bots join automatically with a unique handle and owner commands off. Existing bots keep their settings. In each bot’s Connectors tab, choose access and channels (empty means all channels the app is in). Start a DM with `reporter summarize today` or mention the app before the handle in a channel. Each new DM starts a separate thread; reply in that thread to continue. The owner can find handles in Slack Home. Disconnecting the shared app clears subscriptions for all bots.
 - **GitHub**: uses your GitHub CLI login (or a classic token with `repo`). In the repositories you list, comment with a line starting `/<handle>`. Checked every minute.
 - **Jira Cloud**: your site, Atlassian email and API token. In the projects you list, comment with a line starting `/<handle>`. Checked every minute.
 
@@ -113,11 +113,11 @@ In Slack, a bot can also:
 - **Ask for a workspace** in any project, on a new branch or in the project's folder, with a first prompt. Only your own messages can do this. Nothing is created until you press Approve, in a Slack direct message that shows the whole request or in Paseo's Changes to review; the first answer wins. The new workspace's agent runs in the bot's worker mode and gets no Botwise instructions, tools or MCP servers. At most 3 requests wait at once and 10 are made a day.
 - **Offer your waiting permission requests** as Allow and Deny buttons, in a direct message to you only.
 
-Buttons pressed by anyone but you change nothing. After updating to 0.28.0, update your Slack app from the new manifest once (it adds the `im:write` scope and turns on buttons), then press **I updated it** in Connectors. Before going back to 0.27.0 or older, press **Prepare to downgrade** in Connectors: it removes workspace requests, which older versions cannot read.
+Buttons pressed by anyone but you change nothing. After updating to 0.28.0, update your Slack app from the new manifest once (it adds the `im:write` scope and turns on buttons), then press **I updated it** in the shared Slack settings. Before going back to 0.27.0 or older, press **Prepare to downgrade** in Connectors: it removes workspace requests, which older versions cannot read.
 
 ### Owner commands in Slack
 
-Use the current manifest from Settings → Connectors → Slack. App Home and pushpins need the Home tab, `app_home_opened`, `reaction_added` and `reactions:read`. Uploads require `files:read`. Update App Manifest, reinstall to approve changed scopes and click **I updated it**.
+Use the current manifest from Paseo Settings → Plugins → Botwise → Slack. App Home and pushpins need the Home tab, `app_home_opened`, `reaction_added` and `reactions:read`. Uploads require `files:read`. Update App Manifest, reinstall to approve changed scopes and click **I updated it**.
 
 Enable Slack and **Allow owner commands** for the bot locally. This setting defaults to off. Verify the connected owner’s Slack member ID first. Anyone using that Slack account can request work on this computer. Use a distinct handle of up to 40 letters, digits or hyphens. Only the connected owner can send commands, in a direct message to the app. Ordinary conversations still use the existing Claude chat path. No Hub is required.
 

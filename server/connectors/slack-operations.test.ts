@@ -235,3 +235,16 @@ it("upgrades existing Slack credentials without allowing command text to fall th
   expect(posts[0]?.text).toBe("Scout · Completion notifications on.");
   expect((await vault.state()).inbox).toHaveLength(0);
 });
+
+it("lists chat-only bots privately and prompts once for ambiguous requests", async () => {
+  await bots.save({ name: "Reporter", purpose: "Reports", provider: "claude", model: "opus", modeId: null, enabled: true });
+  await event("home", { type: "app_home_opened", tab: "home" });
+  expect(JSON.stringify(posts.at(-1)?.view)).toContain("reporter");
+  posts.length = 0;
+  await Promise.all([event("ambiguous", { text: "hello" }), event("ambiguous", { text: "hello" })]);
+  await event("outsider", { user: "U9", text: "hello" });
+  const replies = posts.filter((post) => post.method === "chat.postMessage");
+  expect(replies).toHaveLength(1);
+  expect(replies[0].text).toMatch(/reporter.*scout/i);
+  expect(replies[0].thread_ts).toBe("100.1");
+});

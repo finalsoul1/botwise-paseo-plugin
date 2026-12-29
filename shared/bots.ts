@@ -122,7 +122,7 @@ export const botSchema = z.object({
   tidyUp: tidyUpSchema.default({ ...TIDY_UP_DEFAULTS, on: false }),
   itemsStaleDays: z.number().int().positive().nullable().default(7),
   whoCanAsk: z.array(z.string().min(1).max(100)).max(50).default([]),
-  // Where people reach the bot through Botwise's own connectors (Slack, GitHub, Jira). Off by default.
+  // Where people reach the bot through Botwise's own connectors (Slack, GitHub, Jira).
   connectors: botConnectorsSchema.default({}),
   // Tell the bot's Home Chat when one of its workers ends. Messages only; no new permissions.
   wakeOnEvents: z.boolean().default(true),

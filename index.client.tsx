@@ -6,6 +6,7 @@ import { BotChatFooter } from "./client/chat-footer";
 import { OperationsScreen } from "./client/operations-screen";
 import { ComposerBotPicker } from "./client/composer-picker";
 import { NewBotScreen, TemplatesScreen } from "./client/new-bot-screen";
+import { SlackSettingsScreen } from "./client/connectors-tab";
 import { SidebarSettingsScreen } from "./client/sidebar-settings";
 import { WorkspaceBotBadge } from "./client/workspace-badge";
 import { ChatQuestionCard } from "./client/question-card";
@@ -27,6 +28,7 @@ export default function contribute(client: PluginClientContext) {
     client.addTimelineRenderer({ ...QUESTION_CARD, schema: questionCardSchema, Component: ChatQuestionCard }),
     client.addSidebarHeaderItem({ id: "bots", title: "Botwise", Component: BotsAttention }),
     client.addSidebarHeaderItem({ id: "chats", title: "Bots", Component: BotChatsSection }),
+    client.addSettingsScreen({ id: "slack", title: "Slack", icon: "MessagesSquare", Component: SlackSettingsScreen }),
     client.addSettingsScreen({ id: "sidebar", title: "Sidebar", icon: "PanelLeft", Component: SidebarSettingsScreen }),
     client.addCommandCenterItem({
       id: "sidebar-settings",

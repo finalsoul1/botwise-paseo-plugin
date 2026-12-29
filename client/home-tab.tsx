@@ -116,7 +116,7 @@ function AutomationRow({ automation, botId, styles, onEdit, editDisabled, compac
   const actions = (
     <View style={styles.row}>
       <Button kind="quiet" size="small" label={automation.active ? "Pause" : "Resume"} tooltip={automation.active ? "Stop running on schedule" : "Run on schedule again"} disabled={run.isPending} styles={styles} onPress={() => run.mutate(automation.active ? "pause" : "resume")} />
-      <Button kind="quiet" size="small" label={run.isPending && run.variables === "run" ? "Starting…" : "Run now"} tooltip="Run once now; the schedule stays as it is" disabled={run.isPending} styles={styles} onPress={() => run.mutate("run")} />
+      {!automation.watch ? <Button kind="quiet" size="small" label={run.isPending && run.variables === "run" ? "Starting…" : "Run now"} tooltip="Run once now; the schedule stays as it is" disabled={run.isPending} styles={styles} onPress={() => run.mutate("run")} /> : null}
     </View>
   );
   return (

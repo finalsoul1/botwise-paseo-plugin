@@ -1,3 +1,4 @@
+import { Routes, fingerprint, specialist } from "./observation-routing";
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { chmod, lstat, mkdir, open, readdir, rename } from "node:fs/promises";
@@ -151,7 +152,13 @@ export class PipelineStore {
       }
       if (runs.length >= MAX_PIPELINE_RUNS) throw new Error(`At most ${MAX_PIPELINE_RUNS} workflow runs are retained; unresolved records are never pruned automatically`);
       const run = createRun(definition, snapshots, values, key, undefined, undefined, baseRef);
+      if (key.startsWith("watch:")) {
+        const route = await new Routes(this.bots).owner(key.slice(6));
+        const botId = specialist(definition);
+        if (route.linked || route.destination !== `${id}:${definition.revision}` || run.bots[botId]?.provider !== "claude" || fingerprint([run.bots[botId]]) !== route.snapshot) throw new Error("Specialist changed since approval. Inspect this rule.");
+      }
       await this.write("runs", run.id, run);
+      if (key.startsWith("watch:")) await new Routes(this.bots).linked(key.slice(6));
       return { run, created: true };
     });
   }
@@ -164,6 +171,10 @@ export class PipelineStore {
       const next = validateRun(callback(structuredClone(current)));
       if (next.id !== current.id || next.createdAt !== current.createdAt || next.requestKey !== current.requestKey || next.baseRef !== current.baseRef || JSON.stringify(next.definition) !== JSON.stringify(current.definition) || JSON.stringify(next.bots) !== JSON.stringify(current.bots) || canonicalInputs(next.inputs) !== canonicalInputs(current.inputs)) throw new Error("Frozen workflow run identity, definition, inputs and bot snapshots cannot change");
       if (JSON.stringify(next) === JSON.stringify(current)) return current;
+      if (current.requestKey.startsWith("watch:") && next.attempts.length > current.attempts.length) {
+        const route = await new Routes(this.bots).owner(current.requestKey.slice(6));
+        if (!route.linked || current.attempts.length || !current.bots[specialist(current.definition)]) throw new Error("Invalid specialist reservation.");
+      }
       const saved = pipelineRunSchema.parse({ ...next, revision: current.revision + 1, updatedAt: new Date().toISOString() });
       await this.write("runs", id, saved);
       return saved;

@@ -68,7 +68,7 @@ export function nextTidy(bot: Bot, now: Date): Date | null {
 }
 
 export function automationDue(automation: Automation, now: Date, rows: Automation[] = []): Date | null {
-  if (!automation.active) return null;
+  if (!automation.active || (automation.health?.until && Date.parse(automation.health.until) > now.getTime())) return null;
   if (automation.after?.length) return afterDue(automation, rows);
   const after = new Date(automation.lastSlot ?? automation.createdAt);
   if (automation.schedule.everyMinutes) return intervalSlot(automation.schedule.everyMinutes, after, now);

@@ -90,8 +90,10 @@ export class Vault {
   credentialsForStartup(): Promise<Credentials> {
     return this.run(async () => {
       const current = await this.credentials();
-      if (current.slack && !current.generations?.slack) {
-        current.generations = { ...current.generations, slack: randomUUID() };
+      if ((current.slack && !current.generations?.slack) || (current.github && !current.generations?.github)) {
+        current.generations ??= {};
+        if (current.github) current.generations.github ??= randomUUID();
+        if (current.slack) current.generations.slack ??= randomUUID();
         await this.write("credentials.json", current, 0o600);
       }
       return current;

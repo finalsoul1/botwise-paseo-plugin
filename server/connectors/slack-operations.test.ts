@@ -248,3 +248,39 @@ it("lists chat-only bots privately and prompts once for ambiguous requests", asy
   expect(replies[0].text).toMatch(/reporter.*scout/i);
   expect(replies[0].thread_ts).toBe("100.1");
 });
+
+it("publishes only opted-in priority titles, never drafts or quotes, and drops them on refresh after revocation",async()=>{
+  const priorities = manager.priorities();
+  const settings = { action:"settings" as const, botId, enabled:true, capture:false, slack:false };
+  await priorities.apply(settings);
+  await priorities.apply({ action:"save", botId, title:"Prepare release", due:new Date(Date.now()+3600000).toISOString() });
+  const home = async () => {
+    await event("today",{ type:"app_home_opened", tab:"home" });
+    return JSON.stringify(posts.at(-1)?.view);
+  };
+  expect(await home()).not.toContain("Prepare release");
+  await priorities.apply({...settings,slack:true});
+  const view = await home();
+  expect(view).toContain("Prepare release");
+  expect(view).not.toContain("following up");
+  await priorities.apply(settings);
+  expect(await home()).not.toContain("Prepare release");
+});
+
+it("refuses an in-flight Home publication after visibility changes",async()=>{
+  const priorities = manager.priorities();
+  const settings = { action:"settings" as const, botId, enabled:true, capture:false, slack:true };
+  await priorities.apply(settings);
+  await priorities.apply({action:"save", botId, title:"Revoked", due:new Date(Date.now()+3600000).toISOString()});
+  const prototype = Object.getPrototypeOf(priorities);
+  const original = prototype.rows;
+  const spy = vi.spyOn(prototype,"rows").mockImplementationOnce(async () => {
+    const rows = await original.call(priorities,true);
+    await priorities.apply({...settings,slack:false});
+    return rows;
+  });
+  try {
+    await expect(event("revoke",{type:"app_home_opened",tab:"home"})).rejects.toThrow(/visibility changed/);
+    expect(posts).toHaveLength(0);
+  } finally { spy.mockRestore(); }
+});

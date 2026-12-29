@@ -1,3 +1,4 @@
+import { Priorities } from "../proactivity";
 import { randomUUID } from "node:crypto";
 import { ASKING_MODES, listens, mayAsk, type InboundEvent } from "./router";
 import { checkQuestions, observeChannel, type MonitorContext } from "./slack-monitor";
@@ -92,7 +93,20 @@ export class SlackOperations {
       blocks.push(section([`Open tasks (${tasks.length})`, ...tasks.slice(0, 8).map((task) => `#${task.number} · ${task.title}`)].join("\n")));
     }
     if (enabled.length > 20) blocks.push(section("Showing the first 20 bots. Open Paseo for the full list."));
-    await call(this.fetcher, config.botToken, "views.publish", { user_id: config.ownerId, view: { type: "home", blocks } });
+    const priorities = new Priorities(bots, this.connection.vault);
+    const today = (await priorities.rows(true)).slice(0, 3);
+    if (today.length) blocks.splice(2, 0, section(["Today", ...today.map(row => `${row.name}: ${row.title.slice(0, 120)} · ${row.reason}`)].join("\n")));
+    const publish: typeof fetch = async (url, init) => {
+      let response!: Promise<Response>;
+      await bots.serialize(async () => {
+        const visible = (await bots.list()).filter(active);
+        if (JSON.stringify(visible) !== JSON.stringify(enabled) || JSON.stringify((await priorities.rows(true)).slice(0, 3)) !== JSON.stringify(today)) throw new Error("Slack visibility changed. Refresh Home.");
+        await this.assertCurrent();
+        response = this.connection.fetcher(url, init);
+      });
+      return response;
+    };
+    await call(publish, config.botToken, "views.publish", { user_id: config.ownerId, view: { type: "home", blocks } });
   }
 
   private async claim(id: string) {

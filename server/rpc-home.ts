@@ -1,3 +1,7 @@
+import { ownerContext } from "./proactivity";
+import { specialist, fingerprint } from "./observation-routing";
+import { PipelineStore } from "./pipeline-store";
+import { freezePipelineBots } from "./pipeline-rpc";
 import { mkdir } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
@@ -134,7 +138,8 @@ export function registerHomeRpcs(server: PluginServerContext, services: Services
 
   handle(schedulerPingRpc, async () => ({ ok: true as const }));
 
-  handle(homeRpc, async ({ botId }, { paseo }) => {
+  handle(homeRpc, async ({ botId }, context) => {
+    const { paseo } = context;
     const { bots, items, automations } = await services.getStores();
     const bot = await bots.get(botId);
     const [list, autos, suggestions] = await Promise.all([items.list(botId), automations.list(botId), automations.suggestions(botId)]);
@@ -153,7 +158,7 @@ export function registerHomeRpcs(server: PluginServerContext, services: Services
       stale: [...ItemStore.stale(list, bot.itemsStaleDays)],
       conversations,
       conversationsError,
-      automations: autos.map((automation) => automationView(automation, now, autos)),
+      automations: autos.filter(row => ownerContext(context) || (!row.watch && !row.runs.some(run => run.observation))).map((automation) => automationView(automation, now, autos)),
       suggestions,
       upNext: {
         lookAround: { supported, next: bot.enabled ? (nextLookAround(bot, now)?.toISOString() ?? null) : null, last: bot.lastLookAt, running: services.scheduler.isRunning(`look:${botId}`) },
@@ -194,21 +199,47 @@ export function registerHomeRpcs(server: PluginServerContext, services: Services
     return { acknowledged: true as const };
   });
 
-  handle(automationSaveRpc, async ({ botId, id, ...input }, { paseo }) => {
+  handle(automationSaveRpc, async ({ botId, id, ...input }, context) => {
+    const { paseo } = context;
     const { automations, bots } = await services.getStores();
     const bot = await bots.get(botId);
+    const saved = id ? (await automations.list(botId)).find(row => row.id === id) : undefined;
+    if (input.watch || saved?.watch) {
+      if (!ownerContext(context)) throw new Error("Watched schedules require a verified owner session.");
+      const target = input.watch?.workflow;
+      if (target) {
+        const definition = (await new PipelineStore(bots).listDefinitions()).find(row => row.id === target.id && row.revision === target.revision);
+        if (!definition) throw new Error("Review the updated workflow before saving.");
+        specialist(definition);
+        const snapshots = await freezePipelineBots(bots, paseo, definition);
+        if (snapshots[0].provider !== "claude") throw new Error("Choose a Claude specialist.");
+        target.snapshot = fingerprint(snapshots);
+      }
+    }
     if (input.folder != null) await resolveFolder(bot.cwd, input.folder);
     if (input.runtime) await validateBot(paseo, { ...input.runtime, name: input.name, purpose: "", cwd: bot.cwd, enabled: true });
     const automation = id ? await automations.update(botId, id, input) : await automations.create(botId, input);
     return { automation: automationView(automation, new Date(), await automations.list(botId)) };
   });
-  handle(automationRunAcknowledgeRpc, async ({ botId, id, at, expected, note }) => {
+  handle(automationRunAcknowledgeRpc, async ({ botId, id, at, expected, note }, context) => {
+    if (!ownerContext(context) && (await (await services.getStores()).automations.list(botId)).some(row => row.id === id && (row.watch || row.runs.some(run => run.observation)))) throw new Error("Watched runs require a verified owner.");
     await (await services.getStores()).automations.acknowledge(botId, id, at, expected, note);
     return { ok: true as const };
   });
 
-  handle(automationActionRpc, async ({ botId, id, action }, { paseo }) => {
+  handle(automationActionRpc, async ({ botId, id, action }, context) => {
+    const { paseo } = context;
     const { bots, automations } = await services.getStores();
+    const watched = (await automations.list(botId)).find(row => row.id === id && row.watch);
+    if (watched?.watch) {
+      if (!ownerContext(context)) throw new Error("Watched schedules require a verified owner session.");
+      if (action === "resume") {
+        if (!services.probeWatch) throw new Error("GitHub probe unavailable.");
+        const probe = await services.probeWatch(await bots.get(botId), watched.watch);
+        await automations.resumeChecked(botId, id, JSON.stringify(watched), probe);
+        return { ok: true as const };
+      }
+    }
     if (action === "delete") { await automations.remove(botId, id); await services.automationDeleted?.(botId, id); }
     else if (action === "pause" || action === "resume") await automations.update(botId, id, { active: action === "resume" });
     else {

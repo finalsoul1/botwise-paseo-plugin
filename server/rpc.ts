@@ -195,6 +195,7 @@ export type Services = {
   // Sends the owner's text to a bot's chat; true when it was delivered.
   deliver(paseo: PaseoApi, agentId: string, text: string): Promise<boolean>;
   // False when a run of it is already going.
+  probeWatch?(bot: Bot, watch: NonNullable<Automation["watch"]>): Promise<import("./observation-routing").Observation>;
   runAutomationNow(paseo: PaseoApi, bot: Bot, automation: Automation): Promise<boolean>;
   // Called after an automation is deleted, so its webhook secret goes with it.
   automationDeleted?(botId: string, id: string): Promise<void>;

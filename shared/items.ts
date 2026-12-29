@@ -137,7 +137,14 @@ export const scheduleSchema = z.object({
 });
 export type Schedule = z.infer<typeof scheduleSchema>;
 
+export const watchSchema = z.object({
+  repo: z.string().regex(/^[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9_.-]{1,100}$/i).refine(value => !/\/\.{1,2}$/.test(value)).transform(value => value.toLowerCase()),
+  number: z.number().int().positive().safe(),
+  workflow: z.object({ id: z.string().uuid(), revision: z.number().int().positive(), snapshot: z.string().optional() }).nullable(),
+}).strict();
+export type Watch = z.infer<typeof watchSchema>;
 export const runSchema = z.object({
+  observation: z.string().optional(), specialist: z.boolean().optional(),
   at: z.string(), status: z.enum(["running", "succeeded", "failed", "skipped"]), agentId: z.string().nullable(), note: z.string().nullable(),
   outcome: z.enum(["launched", "running", "waiting_permission", "succeeded", "failed", "canceled", "unknown"]).optional(),
   turnId: z.string().nullable().optional(), delivery: z.enum(["sending", "sent", "failed", "uncertain"]).optional(),
@@ -155,6 +162,9 @@ export const automationFolderSchema = z.string().min(1).max(200).regex(FOLDER_PA
 export const RUN_IN = ["home", "workspace", "background"] as const;
 
 export const automationSchema = z.object({
+  watch: watchSchema.nullable().optional(),
+  baseline: z.object({ generation: z.string(), key: z.string() }).optional(),
+  health: z.object({ failures: z.number().int().positive(), cause: z.enum(["access", "transient"]), until: z.string().datetime().optional(), paused: z.boolean() }).optional(),
   id: z.string(),
   name: z.string().min(1).max(120),
   prompt: z.string().min(1).max(MAX_ITEM_TEXT_CHARS),

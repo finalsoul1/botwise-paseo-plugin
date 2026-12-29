@@ -56,6 +56,7 @@ export function AutomationRuns({ botId, automation, styles, navigation }: { botI
   const queryClient = useQueryClient();
   const refresh = useMutation({ mutationFn: () => queryClient.refetchQueries({ queryKey: ["bots"], type: "active" }, { throwOnError: true }), retry: false });
   return <View style={{ gap: 6, minWidth: 0 }}>
+    {automation.watch ? <Text style={styles.small}>Watching {automation.watch.repo}#{automation.watch.number}{automation.health?.paused ? " · Paused. Restore GitHub access, then Resume to verify." : automation.health?.until ? ` · Waiting until ${new Date(automation.health.until).toLocaleString()}` : ""}</Text> : null}
     <Tip styles={styles} accessibilityRole="button" accessibilityLabel={`Runs for ${automation.name}`} accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)} style={{ paddingVertical: 6 }}>
       <Text style={styles.link}>{open ? "Hide runs" : `Runs (${automation.runs.length})`}</Text>
     </Tip>

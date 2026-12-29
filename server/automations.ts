@@ -1,3 +1,5 @@
+import type { PipelineStore } from "./pipeline-store";
+import { Routes, type Observation } from "./observation-routing";
 import { randomBytes, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { z } from "zod";
@@ -6,8 +8,8 @@ import { parseCron, scheduleToCron } from "./cron";
 import { type BotStore, readJson } from "./store";
 
 export const MAX_ACTIVE_RUNS = 20;
-export function dispatchFingerprint(automation: Pick<Automation, "runIn" | "schedule" | "runtime" | "prompt" | "name" | "folder">): string {
-  return JSON.stringify([automation.runIn, automation.schedule, automation.runtime, automation.prompt, automation.name, automation.folder ?? null]);
+export function dispatchFingerprint(automation: Pick<Automation, "runIn" | "schedule" | "runtime" | "prompt" | "name" | "folder" | "watch" | "baseline" | "health">): string {
+  return JSON.stringify([automation.runIn, automation.schedule, automation.runtime, automation.prompt, automation.name, automation.folder ?? null, automation.watch, automation.baseline, automation.health]);
 }
 export const MAX_PROTECTED_RUNS = 100;
 const ACTIVE_OUTCOMES = ["running", "waiting_permission", "unknown"];
@@ -49,6 +51,7 @@ export function afterDue(automation: Automation, rows: Automation[]): Date | nul
       if (!Number.isFinite(time) || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(run.slot)) continue;
       if (time > slot) { latest = run; slot = time; }
     }
+    if (latest && (latest.specialist || (prerequisite.watch && (!latest.observation || latest.outcome !== "succeeded")))) return null;
     if (!latest || latest.phase !== "ended" || slot <= base) return null;
     newest = Math.max(newest, slot);
   }
@@ -95,11 +98,11 @@ export class AutomationStore {
     return readJson(this.path(botId, "automations"), z.array(automationSchema), []);
   }
 
-  private change<T>(botId: string, apply: (automations: Automation[]) => T): Promise<T> {
+  private change<T>(botId: string, apply: (automations: Automation[]) => T | Promise<T>): Promise<T> {
     return this.bots.serialize(async () => {
       const automations = await this.list(botId);
       const before = automations.map((automation) => automation.id);
-      const result = apply(automations);
+      const result = await apply(automations);
       for (const automation of automations) automation.runs = retainRuns(automation.runs);
       const next = z.array(automationSchema).parse(automations);
       await this.bots.writeAtomic(this.path(botId, "automations"), `${JSON.stringify(next, null, 2)}\n`);
@@ -108,10 +111,21 @@ export class AutomationStore {
     });
   }
 
-  create(botId: string, input: { name: string; prompt: string; schedule: Schedule; runIn: Automation["runIn"]; active: boolean; runtime?: Automation["runtime"]; overlapPolicy?: Automation["overlapPolicy"]; after?: string[]; folder?: string | null; item?: number | null }, now = new Date()): Promise<Automation> {
+  private async enroll(botId: string, id: string | undefined, watch: Automation["watch"]) {
+    if (!watch) return;
+    const bot = await this.bots.get(botId);
+    if (!bot.connectors.github?.on || !bot.connectors.github.repos.some(repo => repo.toLowerCase() === watch.repo.toLowerCase())) throw new Error("Enable this GitHub repository for the bot first.");
+    for (const candidate of await this.bots.list()) {
+      if ((await this.read(candidate.id)).some(row => (candidate.id !== botId || row.id !== id) && row.watch?.repo === watch.repo && row.watch.number === watch.number)) throw new Error("Another automation already watches this pull request.");
+    }
+    await new Routes(this.bots).initialize();
+  }
+
+  create(botId: string, input: { watch?: Automation["watch"]; name: string; prompt: string; schedule: Schedule; runIn: Automation["runIn"]; active: boolean; runtime?: Automation["runtime"]; overlapPolicy?: Automation["overlapPolicy"]; after?: string[]; folder?: string | null; item?: number | null }, now = new Date()): Promise<Automation> {
     parseCron(scheduleToCron(input.schedule));
     this.validate(input);
-    return this.change(botId, (automations) => {
+    return this.change(botId, async (automations) => {
+      await this.enroll(botId, undefined, input.watch);
       if (automations.length >= MAX_AUTOMATIONS) throw new Error(`A bot can have ${MAX_AUTOMATIONS} automations.`);
       // A new automation's first slot is after it was made; it never catches up on earlier ones.
       const automation = automationSchema.parse({ id: randomBytes(5).toString("hex"), ...input, name: input.name.trim(), prompt: input.prompt.trim(), createdAt: now.toISOString(), lastSlot: now.toISOString(), runs: [] });
@@ -121,11 +135,18 @@ export class AutomationStore {
     });
   }
 
-  update(botId: string, id: string, patch: Partial<Pick<Automation, "name" | "prompt" | "schedule" | "runIn" | "active" | "runtime" | "overlapPolicy" | "after" | "folder" | "item">>, now = new Date()): Promise<Automation> {
+  update(botId: string, id: string, patch: Partial<Pick<Automation, "name" | "prompt" | "schedule" | "runIn" | "active" | "runtime" | "overlapPolicy" | "after" | "folder" | "item" | "watch">>, now = new Date()): Promise<Automation> {
     if (patch.schedule) parseCron(scheduleToCron(patch.schedule));
-    return this.change(botId, (automations) => {
+    return this.change(botId, async (automations) => {
       const automation = automations.find((candidate) => candidate.id === id);
       if (!automation) throw new Error("That automation no longer exists.");
+      if (automation.health?.paused && (patch.active || patch.watch !== undefined)) throw new Error("Run a successful GitHub probe before changing or resuming this paused check.");
+      if (automation.watch && automation.runs.some(protectedRun) && Object.keys(patch).some(key => key !== "active")) throw new Error("Inspect active or uncertain checks before editing.");
+      if (patch.watch !== undefined && JSON.stringify(patch.watch) !== JSON.stringify(automation.watch)) {
+        await this.enroll(botId, id, patch.watch);
+        delete automation.baseline;
+        delete automation.health;
+      }
       this.validate({ ...automation, ...patch });
       this.validateAfter({ ...automation, ...patch }, automations);
       // Turning one back on starts from now, so it does not run a slot it missed while paused.
@@ -141,6 +162,7 @@ export class AutomationStore {
       const index = rows.findIndex((row) => row.id === id);
       const row = rows[index];
       if (!row || JSON.stringify(row) !== sameShape(expected)) throw new Error("Automation changed since the preview. Propose again.");
+      if (row.watch && action !== "pause") throw new Error("Use owner settings and a verified probe for watched automations.");
       if (action === "delete") {
         this.assertNotReferenced(rows, id);
         if (row.runs.some(protectedRun)) throw new Error("Automation has protected runs. Inspect and acknowledge unknown tracking before deleting.");
@@ -181,6 +203,8 @@ export class AutomationStore {
       run.turnId = turnId;
       run.status = outcome === "succeeded" ? "succeeded" : "failed";
       run.outcome = outcome;
+      const current = rows.find(row => row.id === id)!;
+      if (run.observation && current.baseline && outcome === "succeeded") current.baseline.key = run.observation;
       run.phase = "ended";
       run.endedAt = new Date().toISOString();
       run.observedAt = run.endedAt;
@@ -191,7 +215,8 @@ export class AutomationStore {
     });
   }
 
-  private validate(input: { schedule: Schedule; runIn: Automation["runIn"]; runtime?: Automation["runtime"]; folder?: string | null }): void {
+  private validate(input: { watch?: Automation["watch"]; schedule: Schedule; runIn: Automation["runIn"]; runtime?: Automation["runtime"]; folder?: string | null }): void {
+    if (input.watch && input.runIn !== "background") throw new Error("Pull request checks require background runs.");
     if (input.runIn === "home" && input.folder != null) throw new Error("Home Chat runs use the bot's working folder. Choose another Runs in option to use a folder.");
     if (input.schedule.timezone) {
       try { new Intl.DateTimeFormat("en", { timeZone: input.schedule.timezone }); }
@@ -298,7 +323,55 @@ export class AutomationStore {
     });
   }
 
-  async admit(botId: string, id: string, slot: string | null, input: AutomationRun, expectedAfter?: readonly string[], expectedDispatch?: string): Promise<{ admitted: boolean; reason: string | null; run: AutomationRun | null }> {
+  async reconcileSpecialist(store: PipelineStore, startup = false) {
+    const routes = new Routes(this.bots);
+    const key = await routes.pending();
+    if (!key) return;
+    const route = await routes.owner(key);
+    const run = (await store.listRuns()).find(row => row.requestKey === `watch:${key}`);
+    if (!run) {
+      // At startup no creation is in flight. Without a durable workflow no dispatch was possible.
+      if (!startup || route.linked) return;
+      const job = (await this.read(route.botId)).find(row => row.id === route.automationId);
+      if (job?.runs.some(receipt => receipt.observation === key)) await this.settleSpecialist(route.botId, route.automationId, key, "failed", "Interrupted before workflow creation. No agent started. Inspect the source before a manual review.");
+      else await this.bots.serialize(() => routes.release(key));
+      return;
+    }
+    if (!route.linked) await this.bots.serialize(() => routes.linked(key));
+    if (run.attempts.some(attempt => attempt.terminationUnconfirmed)) return;
+    if (run.state === "succeeded" || run.state === "failed" || run.state === "canceled") {
+      await this.settleSpecialist(route.botId, route.automationId, key, run.state, `Specialist ${run.state}: ${run.id}`);
+    }
+  }
+
+  async settleSpecialist(botId: string, id: string, key: string, outcome: "succeeded" | "failed" | "canceled" | "unknown", note: string) {
+    await this.change(botId, rows => {
+      const row = rows.find(candidate => candidate.id === id);
+      const run = row?.runs.find(candidate => candidate.specialist && candidate.observation === key);
+      if (!run || !row) throw new Error("No matching specialist reservation.");
+      if (run.phase === "ended" || (run.outcome === "unknown" && outcome === "unknown")) return;
+      run.outcome = outcome;
+      run.status = outcome === "succeeded" ? "succeeded" : "failed";
+      run.phase = outcome === "unknown" ? "unknown" : "ended";
+      run.note = note;
+      run.endedAt = new Date().toISOString();
+      if (outcome === "succeeded" && row.baseline) row.baseline.key = key;
+    });
+    if (outcome !== "unknown") await this.bots.serialize(() => new Routes(this.bots).release(key));
+  }
+
+  resumeChecked(botId: string, id: string, expected: string, observation: Observation) {
+    return this.change(botId, rows => {
+      const current = rows.find(row => row.id === id);
+      if (!current?.watch || JSON.stringify(current) !== expected || current.runs.some(protectedRun) || "error" in observation) throw new Error("GitHub probe failed or settings changed. Inspect the check before resuming.");
+      if (current.baseline?.generation !== observation.generation) current.baseline = { generation: observation.generation, key: observation.key };
+      delete current.health;
+      current.active = true;
+      current.lastSlot = new Date().toISOString();
+    });
+  }
+
+  async admit(botId: string, id: string, slot: string | null, input: AutomationRun, expectedAfter?: readonly string[], expectedDispatch?: string, observation?: Observation): Promise<{ admitted: boolean; alert?: boolean; reason: string | null; run: AutomationRun | null }> {
     return this.bots.serialize(async () => {
       const bot = await this.bots.get(botId);
       const rows = await this.list(botId);
@@ -317,9 +390,50 @@ export class AutomationStore {
         return { admitted: false, reason: `100 protected runs retained. ${slot !== null ? "Scheduled occurrence skipped without dispatch; " : ""}inspect and acknowledge unknown tracking first.`, run: null };
       }
       const active = rows.reduce((count, row) => count + row.runs.filter(activeRun).length, 0);
-      const reason = active >= MAX_ACTIVE_RUNS ? `Bot has ${active} active or unknown runs (limit 20). Inspect runs before trying again.` : automation.overlapPolicy === "skip" && automation.runs.some(activeRun) ? `Overlap skipped: this automation has ${automation.runs.filter(activeRun).length} active or unknown run(s). Inspect its runs.` : null;
+      let reason: string | null = active >= MAX_ACTIVE_RUNS ? `Bot has ${active} active or unknown runs (limit 20). Inspect runs before trying again.` : automation.overlapPolicy === "skip" && automation.runs.some(activeRun) ? `Overlap skipped: this automation has ${automation.runs.filter(activeRun).length} active or unknown run(s). Inspect its runs.` : null;
+      let alert = false;
+      let claimed: string | undefined;
+      let specialist = false;
+      if (automation.watch) {
+        if (!slot || !observation) throw new Error("Watched jobs require a verified scheduled observation.");
+        if (automation.runs.some(protectedRun)) reason = "Waiting for the previous check to settle.";
+        if (automation.health?.paused || (automation.health?.until && automation.health.until > slot)) reason = "Waiting for recovery.";
+        if (!reason) {
+          const github = bot.connectors.github;
+          if (!github?.on || !github.repos.some(repo => repo.toLowerCase() === automation.watch!.repo)) observation = { error: "access" };
+          if ("error" in observation) {
+            const cause = observation.error;
+            const failures = automation.health?.cause === cause ? automation.health.failures + 1 : 1;
+            const paused = cause === "access" || failures >= 5;
+            const until = !paused && failures >= 3 ? new Date(Date.parse(slot) + (failures === 3 ? 30 : 60) * 60000).toISOString() : undefined;
+            automation.health = { cause, failures, paused, until };
+            if (paused) automation.active = false;
+            alert = paused;
+            reason = paused ? "GitHub checks paused. Verify access and resume with a successful probe." : `GitHub check failed (${failures}).${until ? ` Next eligible slot after ${until}.` : ""}`;
+          } else {
+            const { key, generation, failed } = observation;
+            delete automation.health;
+            if (automation.baseline?.generation !== generation) {
+              automation.baseline = { generation, key };
+              reason = "Saved the first observation. No agent started.";
+            } else if (automation.baseline.key === key) reason = "No change in GitHub checks.";
+            else if (automation.watch.workflow && !failed) {
+              automation.baseline = { generation, key };
+              reason = "No failed check to investigate.";
+            } else {
+              const target = automation.watch.workflow;
+              specialist = !!target;
+              const routes = new Routes(this.bots);
+              const destination = target ? `${target.id}:${target.revision}` : "ordinary";
+              if (await routes.claim(key, botId, id, destination, slot, generation, target?.snapshot, Date.now(), automation.watch)) claimed = key;
+              else reason = "Observation already reserved. Inspect the original run before taking action.";
+            }
+          }
+        }
+      }
       if (reason && slot === null) return { admitted: false, reason, run: null };
       const run = uniqueRun(rows, { ...input, slot, trigger: slot === null ? "manual" : "scheduled" });
+      if (claimed) { run.observation = claimed; run.specialist = specialist; if (specialist) run.agentId = null; }
       delete run.acknowledgedAt;
       delete run.acknowledgementNote;
       delete run.endedAt;
@@ -333,7 +447,8 @@ export class AutomationStore {
       automation.runs = retainRuns([run, ...automation.runs]);
       const next = z.array(automationSchema).parse(rows);
       await this.bots.writeAtomic(this.path(botId, "automations"), `${JSON.stringify(next, null, 2)}\n`);
-      return { admitted: !reason, reason, run };
+      if (claimed && !specialist) await new Routes(this.bots).linked(claimed);
+      return { admitted: !reason, reason, run, ...(alert ? { alert } : {}) };
     });
   }
 
@@ -342,6 +457,7 @@ export class AutomationStore {
       const run = rows.find((row) => row.id === id)?.runs.find((row) => row.at === at);
       if (!run || JSON.stringify(run) !== expected) throw new Error("Run changed since inspection. Refresh and inspect again; your note has not been saved.");
       if (!note.trim() || note.length > 2000) throw new Error("Add an acknowledgement note of 1-2000 characters.");
+      if (run.specialist) throw new Error("Inspect and terminate the specialist in Runs before releasing its slot.");
       if (run.acknowledgedAt || (run.outcome !== "unknown" && run.delivery !== "uncertain") || (activeRun(run) && run.outcome !== "unknown")) throw new Error("Only unknown execution or uncertain delivery can be acknowledged. This does not stop active work.");
       run.acknowledgedAt = new Date().toISOString();
       run.acknowledgementNote = note.trim();

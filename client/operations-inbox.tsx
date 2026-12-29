@@ -1,3 +1,4 @@
+import { Today } from "./today";
 import { type PluginScreenProps, useRpc } from "@getpaseo/plugin/client";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { Text, View } from "react-native";
@@ -27,6 +28,7 @@ export function OperationsInbox({ styles, navigation, openScreen }: { styles: St
       <Text accessibilityRole="header" style={[styles.heading, { fontSize: styles.font(22) }]}>Inbox</Text>
       <Text style={styles.muted}>{pending ? "Checking every bot…" : requests.length + questions.length + changes.length + uncertain.length ? `${requests.length + questions.length + changes.length + uncertain.length} decision${requests.length + questions.length + changes.length + uncertain.length === 1 ? "" : "s"} waiting across your bots` : "Decisions from every bot land here"}</Text>
     </View>
+    <Today styles={styles} />
     {bots.error ? <View style={styles.banner}><Text style={styles.danger}>Could not read bot decisions: {errorText(bots.error)}</Text><Button label="Refresh decisions" styles={styles} onPress={() => void bots.refetch()} /></View> : null}
     {errors.map((message) => <Text key={message} accessibilityRole="alert" style={styles.danger}>Some decisions could not be checked. {message}</Text>)}
     {pending && !requests.length ? <Skeleton styles={styles} lines={3} /> : null}

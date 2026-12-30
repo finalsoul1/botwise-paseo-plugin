@@ -9,14 +9,16 @@ import { teamsRpc } from "../shared/teams";
 import { Button, errorText, Field, type Styles, useStyles } from "./ui";
 
 type Props = PluginScreenProps & { go(input: { screenId: string; params?: Record<string,string> }): void };
-export function CrewScreen({ theme, layout, go }: Props) {
+export function CrewScreen({ theme, layout, go, navigation }: Props) {
   const styles = useStyles(theme, layout.compact);
   const [page, show] = useState("Teams");
+  const [meetingOpen, keepMeeting] = useState(false);
+  const [recording, setRecording] = useState(false);
   return <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
-    <View style={styles.row}>{["Teams", "Apps", "Library", "Meetings"].map(label => <Button key={label} label={label} styles={styles} kind={page === label ? "primary" : "secondary"} onPress={() => show(label)} />)}</View>
-    {page === "Apps" || page === "Library" ? <LibraryPanel styles={styles} apps={page === "Apps"} open={(botId,section) => go({screenId:"bot",params:{ botId,section,tab:section === "connectors" ? "settings" : "knowledge" }})} /> : null}
-    {page === "Meetings" ? <MeetingsPanel styles={styles} /> : null}
-    {page === "Teams" ? <Discussion styles={styles} go={go} /> : null}
+    <View style={styles.row}>{["Teams", "Apps", "Library", "Meetings"].map(label => <Button key={label} label={label} styles={styles} kind={page === label ? "primary" : "secondary"} disabled={recording && label !== "Meetings"} onPress={() => { if (label === "Meetings") keepMeeting(true); show(label); }} />)}</View>
+    {page === "Apps" || page === "Library" ? <LibraryPanel navigation={navigation} styles={styles} apps={page === "Apps"} open={(botId,section) => go({screenId:"bot",params:{ botId,section,tab:section === "connectors" ? "settings" : "knowledge" }})} /> : null}
+    {meetingOpen ? <View style={{display:page === "Meetings" ? "flex" : "none"}}><MeetingsPanel styles={styles} onRecording={setRecording} /></View> : null}
+    <View style={{display:page === "Teams" ? "flex" : "none"}}><Discussion styles={styles} go={go} /></View>
   </ScrollView>;
 }
 
@@ -54,7 +56,7 @@ function Discussion({ styles, go }: { styles: Styles; go: Props["go"] }) {
       <Text style={styles.muted}>Lead: {bot(team.lead)?.name ?? "Unavailable"} · {team.members.map(id => bot(id)?.name ?? "Unavailable").join(", ")}</Text>
       <Text style={styles.muted}>{team.instructions}</Text>
       <Text style={styles.muted}>All members use Claude plan mode in {bot(team.lead)?.cwd ?? "the lead’s folder"}. They receive your question and excerpts from the last two rounds. The lead combines their answers.</Text>
-      <Field label="Ask the team" styles={styles}><TextInput accessibilityLabel="Ask the team" style={styles.input} multiline maxLength={2000} value={question} onChangeText={setQuestion} editable={!busy} /></Field>
+      <Field label="Ask the team" styles={styles}><TextInput accessibilityLabel="Ask the team" style={styles.input} multiline maxLength={2000} value={question} onChangeText={value => { select(team.id); setQuestion(value); }} editable={!busy} /></Field>
       <Button kind="primary" styles={styles} label={busy ? "Starting…" : "Send to team"} disabled={busy || !question.trim() || history[0]?.state === "running" || query.isError} onPress={() => save.mutate({ action: "ask", id: team.id, previous: history[0]?.id ?? null, question })} />
       {history.map(row => <View key={row.id} style={styles.listRow}>
         <Text style={styles.title}>{row.question}</Text>

@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { reserveLibraryChat } from "./shared-resources";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -19,12 +21,15 @@ it("keeps the shared account secret and applies access only to owner opens", asy
   await mcp.save(a.id,"calendar",{ type:"http",url:"https://calendar.invalid",headers:{Authorization:"fixture-private"} });
   const publish = await library.publish(a.id,"mcp","calendar","Work calendar",(await library.inventory(a.id))[0].revision);
   expect(JSON.stringify(publish)).not.toContain("fixture-private");
-  const open = (source: string, extra = {}) => mcpServersFor(new BotMcpServers(new BotStore(bots.root)),b.id,{source},{botwise:{botId:b.id,source,...extra}});
+  const agentId = randomUUID();
+  await reserveLibraryChat(bots,b.id,agentId);
+  const open = (source: string, extra = {}) => mcpServersFor(new BotMcpServers(new BotStore(bots.root)),b.id,{source},{botwise:{botId:b.id,source,...extra}},agentId);
   expect(await open("app")).toEqual({});
   await library.grant(publish.id,b.id,true,0);
   expect(await open("app")).toHaveProperty("calendar");
   expect(await open("app",{delegationId:"task"})).toEqual({});
   expect(await open("app",{automation:"job"})).toEqual({});
+  expect(await open("app",{home:true})).toEqual({});
   expect(await open("worker")).toEqual({});
   expect(await open("env")).toEqual({});
   await library.grant(publish.id,b.id,false,1);
@@ -50,4 +55,12 @@ it("changes only the selected native app and rejects stale grants", async () => 
   await expect(library.native(a.id,"slack",true,a.updatedAt)).rejects.toThrow(/changed/);
   await library.native(a.id,"slack",true,(await bots.get(a.id)).updatedAt);
   expect((await bots.get(a.id)).connectors.slack?.on).toBe(true);
+});
+it("keeps shared apps out of Home, unregistered and automated chats", async () => {
+  const servers = new BotMcpServers(bots);
+  await servers.save(a.id,"calendar",{type:"http",url:"https://example.invalid"});
+  const row = await library.publish(a.id,"mcp","calendar","Calendar",(await library.inventory(a.id))[0].revision);
+  await library.grant(row.id,b.id,true,0);
+  expect(await mcpServersFor(servers,b.id,{source:"app"},{botwise:{botId:b.id,home:true}})).toEqual({});
+  expect(await mcpServersFor(servers,b.id,{source:"app"},{botwise:{botId:b.id}})).toEqual({});
 });

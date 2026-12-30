@@ -7,7 +7,7 @@ import { actionItems, audioRpc, notesRpc } from "../shared/meetings";
 import { Button, errorText, Field, type Styles } from "./ui";
 import { audioChunk, canRecord, downloadAudio, recordMeeting } from "./web";
 
-export function MeetingsPanel({ styles }: {styles:Styles}) {
+export function MeetingsPanel({ styles, onRecording }: {styles:Styles; onRecording(active:boolean):void}) {
   const call = useRpc(notesRpc), audio = useRpc(audioRpc);
   const cache = useQueryClient();
   const key = ["bots","meeting-notes"];
@@ -19,6 +19,7 @@ export function MeetingsPanel({ styles }: {styles:Styles}) {
   const [title, setTitle] = useState("");
   const [transcript, setTranscript] = useState("");
   const [tasks, setTasks] = useState("");
+  const [removing, remove] = useState("");
   const [opened, show] = useState("");
   const stop = useRef<() => void>(undefined);
   const generation = useRef(0);
@@ -34,19 +35,19 @@ export function MeetingsPanel({ styles }: {styles:Styles}) {
     void clear().catch(() => console.warn("Botwise recording cleanup unconfirmed. Temporary data expires automatically."));
   },[]);
   const save = useMutation({mutationFn:call,retry:false,gcTime:0,onSuccess:(rows,input) => {
-    cache.setQueryData(key,rows);
+    remove(""); cache.setQueryData(key,rows);
     if (input.action === "save") { show(rows[0].id); setTitle(""); setTranscript(""); setTasks(""); setConsent(false); }
   }});
   const record = async () => {
     const epoch = ++generation.current;
-    setError(""); setPhase("Requesting microphone");
+    onRecording(true); setError(""); setPhase("Requesting microphone");
     try {
-      stop.current = await recordMeeting(bytes => {
-        setPhase(""); setConsent(false);
+      await recordMeeting(bytes => {
+        onRecording(false); setPhase(""); setConsent(false);
         if (bytes.length) setPcm(bytes); else setError("No audio captured. Check microphone access.");
-      }, () => generation.current !== epoch);
+      }, () => generation.current !== epoch, release => { stop.current = release; });
       if (generation.current === epoch) setPhase("Recording");
-    } catch (e) { setError(errorText(e)); setPhase(""); }
+    } catch (e) { if (generation.current === epoch) { onRecording(false); setError(errorText(e)); setPhase(""); } }
   };
   const transcribe = async () => {
     if (!pcm || upload.current) return;
@@ -85,6 +86,7 @@ export function MeetingsPanel({ styles }: {styles:Styles}) {
       <SettingsSwitch label="Everyone agreed to recording" value={consent} disabled={busy} onValueChange={setConsent} />
       {phase === "Recording" ? <Button label="Stop recording" kind="primary" styles={styles} onPress={() => stop.current?.()} /> : <Button label="Start recording" styles={styles} disabled={busy || !consent || !notes.data} onPress={() => void record()} />}
     </> : null}
+    {phase === "Requesting microphone" ? <Button styles={styles} label="Cancel startup" onPress={() => { generation.current++; stop.current?.(); setPhase(""); onRecording(false); setConsent(false); }} /> : null}
     {phase ? <Text accessibilityLiveRegion="polite" style={styles.warning}>{phase}…</Text> : null}
     {pcm ? <View style={styles.row}>
       <Button label={`Download WAV (${Math.ceil(pcm.length/32000)} s)`} styles={styles} onPress={() => downloadAudio(pcm)} />
@@ -100,12 +102,15 @@ export function MeetingsPanel({ styles }: {styles:Styles}) {
     <View style={styles.row}><Text style={styles.section}>Saved meetings</Text><Button label="Refresh" kind="quiet" styles={styles} onPress={() => void notes.refetch()} /></View>
     {!notes.data?.length ? <Text style={styles.muted}>{notes.isPending ? "Loading…" : "No saved meetings."}</Text> : null}
     {notes.data?.map(row => <View key={row.id} style={styles.listRow}>
-      <Button label={row.title} styles={styles} onPress={() => show(opened === row.id ? "" : row.id)} />
+      <Button label={row.title} styles={styles} onPress={() => { remove(""); show(opened === row.id ? "" : row.id); }} />
       <Text style={styles.muted}>{new Date(row.at).toLocaleString()} · {row.actions.filter(a => !a.done).length} open</Text>
       {opened === row.id ? <>
         {row.actions.map((task,index) => <SettingsSwitch key={index} label={task.text} value={task.done} disabled={busy} onValueChange={() => save.mutate({action:"toggle",id:row.id,revision:row.revision,index})} />)}
         <Text selectable style={styles.body}>{row.transcript}</Text>
-        <Button label="Delete transcript and actions" styles={styles} disabled={busy} onPress={() => save.mutate({action:"delete",id:row.id,revision:row.revision})} />
+        {removing === row.id ? <View style={styles.row}>
+          <Button label="Keep meeting" styles={styles} onPress={() => remove("")} />
+          <Button label="Confirm permanent deletion" styles={styles} disabled={busy} onPress={() => save.mutate({action:"delete",id:row.id,revision:row.revision})} />
+        </View> : <Button label="Delete transcript and actions" styles={styles} disabled={busy} onPress={() => remove(row.id)} />}
       </> : null}
     </View>)}
   </View>;

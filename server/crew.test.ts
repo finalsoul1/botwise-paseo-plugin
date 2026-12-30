@@ -24,3 +24,11 @@ it("requests a reviewed Skill only in the owner's idle bot conversation", async 
   await expect(learn(owner)).rejects.toThrow(/owner/);
   expect(send).toHaveBeenCalledOnce();
 });
+it("rejects delegated and automated parents before dispatching a specialist", async () => {
+  const { DelegationStore } = await import("./delegations");
+  const tasks = new DelegationStore({} as never);
+  const start = (fields: object) => tasks.start({} as never,{id:"agent",metadata:{botwise:{botId:bot.id,source:"app",...fields}}} as never,{target:"other",title:"Review",task:"Review"});
+  await expect(start({delegationId:"child"})).rejects.toThrow(/owner/);
+  await expect(start({automation:"job"})).rejects.toThrow(/owner/);
+  await expect(start({home:true})).rejects.toThrow(/owner/);
+});

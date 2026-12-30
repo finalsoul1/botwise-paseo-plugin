@@ -72,17 +72,23 @@ export function downloadAudio(pcm: Uint8Array) {
   const link = host.document.createElement("a"); link.href = url; link.download = "botwise-meeting.wav";
   try { link.click(); } finally { setTimeout(() => host.URL.revokeObjectURL(url),1000); }
 }
-export async function recordMeeting(finish: (audio: Uint8Array) => void, cancelled: () => boolean) {
+export async function recordMeeting(finish: (audio: Uint8Array) => void, cancelled: () => boolean, register: (stop: () => void) => void) {
   const { navigator, AudioContext } = audioHost();
   if (!navigator?.mediaDevices || !AudioContext) throw new Error("Use a browser with microphone access or paste a transcript.");
   const stream = await navigator.mediaDevices.getUserMedia({ audio:true });
-  const release = () => stream.getTracks().forEach(track => { track.onended = null; track.stop(); });
+  let released = false;
+  const release = () => {
+    if (released) return;
+    released = true;
+    stream.getTracks().forEach(track => { track.onended = null; track.stop(); });
+  };
   let context: InstanceType<typeof AudioContext> | undefined;
   try {
     if (cancelled()) throw new Error("Recording canceled.");
     const ctx = context = new AudioContext({sampleRate:16000});
+    register(() => { release(); void ctx.close(); context = undefined; });
     await ctx.resume();
-    if (cancelled() || ctx.sampleRate !== 16000) throw new Error("Cannot start a 16 kHz recording here.");
+    if (released || cancelled() || ctx.sampleRate !== 16000) throw new Error("Cannot start a 16 kHz recording here.");
     const source = ctx.createMediaStreamSource(stream);
     const node = ctx.createScriptProcessor(4096,1,1);
     const blocks: Uint8Array[] = [];
@@ -107,6 +113,6 @@ export async function recordMeeting(finish: (audio: Uint8Array) => void, cancell
     source.connect(node); node.connect(ctx.destination);
     const limit = setTimeout(stop, 3600000);
     for (const track of stream.getTracks()) track.onended = stop;
-    return stop;
+    register(stop);
   } catch (error) { release(); if (context) void context.close(); throw error; }
 }

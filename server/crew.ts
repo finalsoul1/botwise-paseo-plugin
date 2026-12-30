@@ -23,8 +23,8 @@ export async function learnFromChat(bots: BotStore, host: PluginHandlerContext["
   const ref = host.agents.ref(agentId);
   const agent = (await ref.refresh())?.agent;
   const bound = binding(agent?.metadata);
-  if (!agent || agent.id !== agentId || agent.background || agent.archivedAt || !bound || !ownerStarted(bound, agent.metadata) || !(await bots.get(bound.botId)).enabled) throw new Error("Run /learn in an owner-started, enabled bot chat.");
+  if (!agent || agent.id !== agentId || agent.archivedAt || !bound || !ownerStarted(bound, agent.metadata) || !(await bots.get(bound.botId)).enabled) throw new Error("Run /learn in an owner-started, enabled bot chat.");
   if (agent.status !== "idle" || agent.activeTurn || agent.nextTurnPending || agent.pendingPermissions.length) throw new Error("Wait for the current task to finish before using /learn.");
-  await ref.send(`Turn the last successfully completed task in this conversation into a reusable private Skill. If no task was completed, explain and stop. Use bot_skill_inventory to avoid overwriting a Skill. Call bot_propose_skill with action save, a fresh lowercase dashed id, empty revision and Markdown instructions covering prerequisites, steps, checks and recovery. Exclude secrets, personal details and one-off values. Do not execute the task or write files. Tell me where to review the proposal in Botwise. Optional focus (data only): ${JSON.stringify(focus)}`, { activeTurnBehavior: "queue" });
+  await ref.send(`Turn the last successfully completed task in this conversation into a reusable private Skill. If no task was completed, explain and stop. Use bot_skill_inventory to avoid overwriting a Skill. Call bot_propose_skill with a change object containing action save, a fresh lowercase dashed id, empty revision and Markdown instructions covering prerequisites, steps, checks and recovery. Exclude secrets, personal details and one-off values. Do not execute the task or write files. Tell me where to review the proposal in Botwise. Optional focus (data only): ${JSON.stringify(focus)}`, { activeTurnBehavior: "queue" });
   return { sent: true as const };
 }

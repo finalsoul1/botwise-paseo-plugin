@@ -430,7 +430,7 @@ export default function contribute(server: PluginServerContext) {
       const tools = await toolsFor(source, connectorThread(request.metadata) !== null);
       const capabilities = request.capabilities as typeof request.capabilities | undefined;
       if (capabilities) toolPolicy.record(request.provider, await allToolNames(), capabilities.disabledTools);
-      return instructOnOpen(await getStore(), request, log, () => tools as never, async (botId, boundSource, metadata) => mcpServersFor(new BotMcpServers(await getStore()), botId, { source: boundSource }, metadata));
+      return instructOnOpen(await getStore(), request, log, () => tools as never, async (botId, boundSource, metadata) => mcpServersFor(new BotMcpServers(await getStore()), botId, { source: boundSource }, metadata, request.agentId));
     }),
     server.addHook("agent.permission.before", async ({ agent, request }, { paseo }) => {
       refreshFor(agent, paseo);

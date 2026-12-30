@@ -44,9 +44,9 @@ Settings → Tools gives a bot extra tools from MCP servers: add one by URL or b
 
 ## Specialist handoffs and reviewed changes
 
-Ask a bot to delegate to another bot on this host, or start your request with @Bot Name. The bot uses its delegation tools to launch a separate native child chat with the target bot's instructions, enabled memory, Skills and saved runtime settings. Delegation notes in Settings explain each specialist's purpose. This is model-directed delegation, not a composer autocomplete or guaranteed mention parser. It does not replace isolated coding workers.
+Open a separate bot chat via Teams & library → Apps → New chat. Ask it to delegate to another bot on this host, attach a specialist, or start your request with @Bot Name. The bot uses its delegation tools to launch a separate native child chat with the target bot's instructions, enabled memory, Skills and saved runtime settings. Delegation notes in Settings explain each specialist's purpose. This is model-directed delegation, not a composer autocomplete or guaranteed mention parser. It does not replace isolated coding workers.
 
-The first confirmed result returns to the originating chat. Chats lists delegated tasks and saved results. Self-delegation and cycles are rejected, and depth is limited to eight bots. Interrupted tracking or delivery is marked uncertain, never automatically relaunched or resent; inspect the existing task agent before starting replacement work.
+The first confirmed result returns to the originating chat. Chats lists delegated tasks and saved results. Delegation is one hop. Home Chat also receives scheduled messages, so it cannot dispatch specialists. Children and automation runs cannot start another handoff. Interrupted tracking or delivery is marked uncertain, never automatically relaunched or resent; inspect the existing task agent before starting replacement work.
 
 Bot profile, instruction, Skill and automation changes requested through Botwise's management tools wait in Home under Changes to review. Expand the full proposed change before approving or reject it. New chat-created automations remain paused after approval until you turn them on. Interrupted applications are marked uncertain and not replayed automatically. Direct owner edits in Settings remain available.
 
@@ -189,9 +189,9 @@ For failure-only reviews, select an unscheduled workflow with one unmapped read-
 
 ## Learn and attach a specialist
 
-Use Paseo 0.23 or newer with a direct owner session. After work finishes in a bot chat, send `/learn` or `/learn release checks`. The bot uses its current model to propose a reusable private Skill. Inspect the full text in Changes to review, then approve or reject it. A provider must support Botwise tools. If another plugin owns the command, ask the bot to propose a Skill instead.
+Use Paseo 0.23 or newer with a direct owner session. After work finishes in an owner bot chat, send `/learn` or `/learn release checks`. The bot uses its current model to propose a reusable private Skill. Inspect the full text in Changes to review, then approve or reject it. A provider must support Botwise tools. If another plugin owns the command, ask the bot to propose a Skill instead.
 
-In an owner-started bot chat choose **+ → Botwise specialist**, pick a different enabled bot and send the task. The attachment asks the current bot to delegate once. Check the child chat and returned result. The model decides whether to call the tool. The attachment does not change the chat's bot or give a plain workspace chat delegation rights.
+In a separate bot chat (not Home) choose **+ → Botwise specialist**, pick a different enabled bot and send the task. The attachment asks the current bot to delegate once. Check the child chat and returned result. The model decides whether to call the tool. The attachment does not change the chat's bot or give a plain workspace chat delegation rights.
 
 ## Teams
 
@@ -203,7 +203,7 @@ In **Bots → Teams & library → Apps**, pick a bot. The native Slack, GitHub a
 
 For other apps, add a trusted MCP server in Manage MCP servers. Enable it on the source bot. In **Library**, select the source bot, inspect an enabled Skill or server and publish a named snapshot. Choose a different bot and enable the entry. This grants the whole server account, not selected tools. No cloud catalog or new login is required. Snapshots include the server configuration and credentials, stored in a separate owner-only file. Removing a private original never changes a snapshot. Remove a snapshot to revoke it for all recipients. Reopen existing conversations after changing server access. Already opened processes and information already supplied to a model cannot be recalled.
 
-Shared entries are for owner-started bot chats only. Workers, automations, delegated bots and external messages do not get these grants. A private entry with the same name wins even when disabled. Private edits never update library copies. Remove and republish to share new content, then explicitly grant it again.
+To use shared entries, pick a bot in Apps or Library and select **New chat**. Only chats explicitly started here can receive library grants. Home Chat and the ordinary composer picker do not receive shared entries. Workers, automations, delegated bots and external messages do not get these grants. A private entry with the same name wins even when disabled. Private edits never update library copies. Remove and republish to share new content, then explicitly grant it again.
 
 ## Meetings
 

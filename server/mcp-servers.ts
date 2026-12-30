@@ -11,7 +11,7 @@ const NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const MAX_SERVERS = 30;
 
 import { mcpConfigSchema, type McpConfig } from "./mcp-config";
-import { sharedResources } from "./shared-resources";
+import { sharedResources, libraryChat } from "./shared-resources";
 export { mcpConfigSchema, type McpConfig } from "./mcp-config";
 
 const entrySchema = z.object({ name: z.string().regex(NAME), enabled: z.boolean(), config: mcpConfigSchema, addedAt: z.string() });
@@ -67,11 +67,11 @@ export class BotMcpServers {
     return (await this.entries(botId)).find(row => row.name === name);
   }
 
-  async enabledConfigs(botId: string, includeShared = false): Promise<Record<string, McpConfig>> {
+  async enabledConfigs(botId: string, agentId?: string, metadata?: unknown): Promise<Record<string, McpConfig>> {
     const local = await this.entries(botId);
     const names = new Set(local.map(row => row.name.toLowerCase()));
     const enabled = local.filter(row => row.enabled);
-    const shared = includeShared ? (await sharedResources(this.bots)).filter(row => row.grants.includes(botId) && !names.has(row.name.toLowerCase())) : [];
+    const shared = await libraryChat(this.bots,botId,agentId,metadata) ? (await sharedResources(this.bots)).filter(row => row.grants.includes(botId) && !names.has(row.name.toLowerCase())) : [];
     return Object.fromEntries([...enabled.map(row => [row.name, row.config]), ...shared.flatMap(row => row.kind === "mcp" ? [[row.name, row.config]] : [])]);
   }
 
@@ -105,9 +105,9 @@ export class BotMcpServers {
 // The servers a session gets when it opens: chats the owner started, and workers those chats start. A chat from
 // Slack, GitHub or Jira, an automation or webhook run, and a delegated chat run on text the owner did not write;
 // look-around and tidy runs are read-only. None of them get tools that can reach other services.
-export async function mcpServersFor(servers: BotMcpServers, botId: string, bound: { source: string }, metadata: unknown = {}): Promise<Record<string, McpServerConfig>> {
+export async function mcpServersFor(servers: BotMcpServers, botId: string, bound: { source: string }, metadata: unknown = {}, agentId?: string): Promise<Record<string, McpServerConfig>> {
   if (bound.source !== "worker" && !ownerStarted(bound, metadata)) return {};
-  return servers.enabledConfigs(botId, ownerStarted(bound, metadata));
+  return servers.enabledConfigs(botId, ownerStarted(bound, metadata) ? agentId : undefined, metadata);
 }
 
 // Other apps' configs: Claude Code (~/.claude.json), Claude Desktop and Cursor (~/.cursor/mcp.json). Read only.

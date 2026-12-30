@@ -39,3 +39,17 @@ it("writes a mono 16 kHz PCM header for the local recognizer", () => {
   expect(bytes.readUInt32LE(40)).toBe(32000);
   expect(bytes.length).toBe(32044);
 });
+it("cancels an active transcription and discards interrupted chunks",async () => {
+  let aborted = false;
+  const service = new Meetings(async (_,signal) => new Promise((_,reject) => signal.addEventListener("abort",() => { aborted = true; reject(new Error("Canceled")); })));
+  const first = service.start("owner");
+  service.chunk("owner",first,0,"AAAAAA==");
+  await service.stop();
+  expect(() => service.status("owner",first)).toThrow();
+  const second = service.start("owner");
+  service.chunk("owner",second,0,"AAAAAA==");
+  const job = service.finish("owner",second,1);
+  await service.stop(); await job;
+  expect(aborted).toBe(true);
+  expect(() => service.status("owner",second)).toThrow();
+});

@@ -6,4 +6,3 @@ export const mcpConfigSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("sse"), url: z.string().url().regex(/^https?:\/\//, "Use an http or https URL"), headers: record.optional() }),
 ]);
 export type McpConfig = z.infer<typeof mcpConfigSchema>;
-

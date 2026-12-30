@@ -290,7 +290,7 @@ export class BotStore {
     return this.serialize(async () => {
       const existing = await this.get(id);
       if (expectedUpdatedAt !== undefined && existing.updatedAt !== expectedUpdatedAt) throw new Error("Bot settings changed. Reload before granting access.");
-      const updatedAt = new Date(Math.max(now.getTime(), Date.parse(existing.updatedAt) + 1)).toISOString();
+      const updatedAt = expectedUpdatedAt === undefined ? now.toISOString() : new Date(Math.max(now.getTime(), (Date.parse(existing.updatedAt) || 0) + 1)).toISOString();
       const bot = botSchema.parse({ ...existing, ...botPatchSchema.parse(patch), updatedAt });
       const slack = bot.connectors.slack;
       if (slack?.on && (!existing.connectors.slack?.on || slack.handle !== existing.connectors.slack.handle)) {

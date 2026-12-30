@@ -17,3 +17,21 @@ export async function sharedResources(bots: BotStore) {
   try { return await readJson(libraryPath(bots), resources, []); }
   catch { throw new Error("Cannot read the shared library. Check its permissions and format on the host."); }
 }
+
+// The server reserves these exact chat IDs before opening a provider. Bot metadata alone is not authorization.
+const chatIds = z.array(z.uuid()).max(1000);
+const chatFile = (bots:BotStore,botId:string) => join(bots.dir(botId),"library-chats.json");
+export async function reserveLibraryChat(bots:BotStore,botId:string,agentId:string) {
+  await bots.serialize(async () => {
+    const path = chatFile(bots,botId);
+    const ids = await readJson(path,chatIds,[]);
+    if (ids.length >= 1000) throw new Error("The bot has reached its limit of 1,000 library chats.");
+    await bots.writeAtomic(path,JSON.stringify(chatIds.parse([...ids,agentId])),0o600);
+  });
+}
+export async function libraryChat(bots:BotStore,botId:string,agentId:string | undefined,metadata:unknown) {
+  if (!agentId || !metadata || typeof metadata !== "object") return false;
+  const bound = Reflect.get(metadata,"botwise");
+  if (!bound || typeof bound !== "object" || bound.botId !== botId || "home" in bound || "automation" in bound || "delegationId" in bound || "deliver" in bound) return false;
+  return (await readJson(chatFile(bots,botId),chatIds,[])).includes(agentId) && (await bots.get(botId)).enabled;
+}

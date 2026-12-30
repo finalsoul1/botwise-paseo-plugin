@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.34.0] - 2026-12-30
+
+- **Reload Paseo before editing Today.** Older settings requests are rejected to prevent stale preferences from restoring access. All new options start off.
+- **Multi-bot capture:** enable commitments independently on each bot with memory. Choose Suggest implied commitments to have Claude identify possible work in new direct owner messages. Review the source before accepting.
+- **Feedback and specialists:** accepting, correcting or dismissing suggestions adjusts local topic rankings. Reset feedback at any time. Specialist suggestions explain the match and open the bot without sending a task.
+- **Private briefings:** select GitHub pull requests, Jira tickets, recent direct messages or project updates under Inbox → Today → Manage priorities. Selected excerpts go to Claude. Drafts show source references and gaps.
+- **Chat model:** choose another model from the same provider or set a one-time backup for a confirmed rate limit. The next message uses the new model. Failed prompts are not replayed.
+- **Downgrade:** disable new options, clear backups, reduce capture to one bot, drain calls and back up data before returning to v0.33.0.
+
 ## [0.33.0] - 2026-12-30
 
 - **Commitments:** capture dates like Friday or tomorrow at 3 pm. Dates without a time use 5 pm on the host. Move or cancel a matching commitment within the same chat.

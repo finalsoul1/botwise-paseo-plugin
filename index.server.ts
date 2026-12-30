@@ -1,3 +1,4 @@
+import { registerTeams } from "./server/teams";
 import { learnRpc, specialistsRpc } from "./shared/crew";
 import { learnFromChat, requireOwner, specialistItems } from "./server/crew";
 import { ChatModels } from "./server/chat-model";
@@ -361,6 +362,7 @@ export default function contribute(server: PluginServerContext) {
     const port = await webhookListener(bots).start();
     return { url: `http://127.0.0.1:${port}${found.path}` };
   });
+  registerTeams(server, getPipelineRuntime, background);
   server.handle(learnRpc, async ({ agentId, focus }, context) => learnFromChat(await getStore(), context.paseo, context, agentId, focus));
   server.handle(specialistsRpc, async ({ query }, context) => {
     requireOwner(context);

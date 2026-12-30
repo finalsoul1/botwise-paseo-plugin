@@ -5,6 +5,7 @@ import { Platform, Text, View } from "react-native";
 import { TipPressable } from "./tip-pressable";
 import { attentionSubscription, type BotAttention, schedulerPingRpc, needingYou, needs, sidebarState } from "../shared/bots";
 import { BotAvatar } from "./avatar";
+import { t } from "./i18n";
 import { useStyles } from "./ui";
 import { fontKeyFor, fontScale } from "./font-scale";
 import { useSidebarMode } from "./sidebar-settings";
@@ -26,7 +27,7 @@ const BLOCK = { dataSet: { morphiseNavBlock: "" } } as object;
 // to Botwise never disappears: a quiet "Botwise" row when there are no bots or nothing needs the owner.
 // The row tooltips say what a press does: "Botwise" alone on the quiet row reads as a label, not an action.
 function tooltipFor(label: string): string {
-  return label === "Botwise" ? "Open Botwise" : label;
+  return label === "Botwise" ? t("Open Botwise") : label;
 }
 
 export function BotsAttention({ theme, layout, openScreen }: PluginSidebarItemProps) {
@@ -98,9 +99,9 @@ export function BotsAttention({ theme, layout, openScreen }: PluginSidebarItemPr
   );
 
   if (state.kind === "connecting") return block(row("bots", "Botwise", null, "muted", "Botwise", openBots));
-  if (state.kind === "empty") return block(row("bots", "Botwise", "Create your first bot", "muted", "Botwise", openBots));
+  if (state.kind === "empty") return block(row("bots", "Botwise", t("Create your first bot"), "muted", "Botwise", openBots));
   if (state.kind === "calm") {
-    const detail = `Nothing needs you · ${state.bots} bot${state.bots === 1 ? "" : "s"}`;
+    const detail = t(state.bots === 1 ? "Nothing needs you · {count} bot" : "Nothing needs you · {count} bots", { count: state.bots });
     return block(row("bots", "Botwise", detail, "muted", "Botwise", openBots));
   }
 
@@ -114,7 +115,9 @@ export function BotsAttention({ theme, layout, openScreen }: PluginSidebarItemPr
   // The heading counts what matters: in "all" mode, how many bots need you (shown in the warning colour), else
   // the number of bots listed.
   const headingCount = mode === "all" ? waiting : listed.length;
-  const headingLabel = mode === "all" ? `Botwise, ${listed.length} bots listed, ${waiting} need${waiting === 1 ? "s" : ""} you` : `Botwise, ${listed.length} bot${listed.length === 1 ? "" : "s"} that need you`;
+  const headingLabel = mode === "all"
+    ? t(waiting === 1 ? "Botwise, {count} bots listed, {waiting} needs you" : "Botwise, {count} bots listed, {waiting} need you", { count: listed.length, waiting })
+    : t(listed.length === 1 ? "Botwise, {count} bot that need you" : "Botwise, {count} bots that need you", { count: listed.length });
 
   return block(
     <>
@@ -122,7 +125,7 @@ export function BotsAttention({ theme, layout, openScreen }: PluginSidebarItemPr
         <TipPressable tipColors={tipColors}
           accessibilityRole="button"
           accessibilityState={{ expanded: !folded }}
-          accessibilityLabel={`${folded ? "Expand" : "Collapse"} ${headingLabel}`}
+          accessibilityLabel={t(folded ? "Expand {name}" : "Collapse {name}", { name: headingLabel })}
           onPress={toggle}
           style={(pressState) => ({ flex: 1, flexDirection: "row", alignItems: "center", gap: 6, minHeight: layout.compact ? 40 : 28, paddingHorizontal: 8, borderRadius: 6, backgroundColor: hovered(pressState) ? c.surface2 : "transparent" })}
         >
@@ -139,7 +142,7 @@ export function BotsAttention({ theme, layout, openScreen }: PluginSidebarItemPr
         <TipPressable tipColors={tipColors}
           accessibilityRole="button"
           accessibilityLabel="Botwise"
-          tooltip="Open Botwise"
+          tooltip={t("Open Botwise")}
           onPress={openBots}
           style={(pressState) => ({ width: layout.compact ? 40 : 28, height: layout.compact ? 40 : 28, alignItems: "center", justifyContent: "center", borderRadius: 6, backgroundColor: hovered(pressState) ? c.surface2 : "transparent" })}
         >
@@ -150,12 +153,12 @@ export function BotsAttention({ theme, layout, openScreen }: PluginSidebarItemPr
         ? null
         : shown.map((bot) => {
             const waiting = needs(bot) > 0;
-            return row(bot.botId, bot.name, attentionSummary(bot), waiting ? "warning" : "muted", `Open ${bot.name}: ${attentionSummary(bot)}`, () => openScreen({ screenId: "bot", params: { botId: bot.botId } }), bot.avatar, attentionState(bot));
+            return row(bot.botId, bot.name, attentionSummary(bot), waiting ? "warning" : "muted", t("Open {name}: {status}", { name: bot.name, status: attentionSummary(bot) }), () => openScreen({ screenId: "bot", params: { botId: bot.botId } }), bot.avatar, attentionState(bot));
           })}
       {!folded && listed.length > SHOWN ? (
-        <TipPressable tipColors={tipColors} accessibilityRole="button" accessibilityLabel={showAll ? "Show fewer bots" : `Show ${listed.length - SHOWN} more bots`} onPress={() => setShowAll(!showAll)} style={(pressState) => ({ flexDirection: "row", alignItems: "center", gap: 6, minHeight: layout.compact ? 40 : 28, paddingHorizontal: 8, borderRadius: 6, backgroundColor: hovered(pressState) ? c.surface2 : "transparent" })}>
+        <TipPressable tipColors={tipColors} accessibilityRole="button" accessibilityLabel={showAll ? t("Show fewer bots") : t("Show {count} more bots", { count: listed.length - SHOWN })} onPress={() => setShowAll(!showAll)} style={(pressState) => ({ flexDirection: "row", alignItems: "center", gap: 6, minHeight: layout.compact ? 40 : 28, paddingHorizontal: 8, borderRadius: 6, backgroundColor: hovered(pressState) ? c.surface2 : "transparent" })}>
           <Icon name={showAll ? "ChevronUp" : "ChevronDown"} size={12} color={c.foregroundMuted} />
-          <Text style={{ color: c.foregroundMuted, fontSize: font(13) }}>{showAll ? "Show less" : "Show more"}</Text>
+          <Text style={{ color: c.foregroundMuted, fontSize: font(13) }}>{t(showAll ? "Show less" : "Show more")}</Text>
           {showAll ? null : <Text style={{ color: c.foregroundMuted, fontSize: font(12) }}>{listed.length - SHOWN}</Text>}
         </TipPressable>
       ) : null}

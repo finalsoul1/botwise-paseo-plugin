@@ -4,14 +4,15 @@ import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "re
 import { Platform, Pressable, ScrollView, Text, View, useWindowDimensions } from "react-native";
 import { type BotChat, chatsSubscription, getBotRpc, acknowledgeResultRpc, sidebarSettings } from "../shared/bots";
 import { BotAvatar } from "./avatar";
-import { chatState, chatTitle, chatTooltip, headerCounts, inactiveChat, type RowPlace, shortAge } from "./bot-chats-model";
+import { chatState, chatTooltip, headerCounts, inactiveChat, type RowPlace, shortAge, shownChatTitle } from "./bot-chats-model";
 import { ChatMenu } from "./chat-menu";
 import { RowMenu } from "./row-menu";
 import { useChatPreview } from "./chat-preview";
 import { liftOutOfRail } from "./rail-lift";
 import { TipPressable } from "./tip-pressable";
 import { type TooltipColors, useTooltip } from "./tooltip";
-import { useStyles } from "./ui";
+import { t } from "./i18n";
+import { keyboardFocus, useStyles } from "./ui";
 import { StatusIndicator } from "./status-indicator";
 import { statusColor } from "./status-model";
 import { chatStatus } from "../shared/chat-state";
@@ -62,13 +63,13 @@ function ChatRow({ chat, now, c, theme, openScreen, touch, avatarStyles, muteIna
   const mutedStyle = { opacity: dim ? mutedOpacity / 100 : 1, ...(Platform.OS === "web" && dim ? { filter: "grayscale(1)" } : {}) };
   if (dim && Platform.OS !== "web") c = { ...c, foreground: monochromeColor(c.foreground), foregroundMuted: monochromeColor(c.foregroundMuted), statusSuccess: monochromeColor(c.statusSuccess), statusDanger: monochromeColor(c.statusDanger) };
   const showMenu = touch || rowHovered || menuHovered || menuOpen || focused;
-  const botTip = useTooltip(`Open ${chat.botName}'s page`, tipColors(c));
+  const botTip = useTooltip(t("Open {name}'s page", { name: chat.botName }), tipColors(c));
   // No tooltip while the button is hidden, so an empty corner never says "More actions".
-  const menuTip = useTooltip(showMenu ? "More actions" : undefined, tipColors(c));
+  const menuTip = useTooltip(showMenu ? t("More actions") : undefined, tipColors(c));
   const workspace = useWorkspace(chat.workspaceId ?? "");
   const preview = useChatPreview(workspace?.hostId ?? "", chat.agentId, chat.updatedAt);
   const place: RowPlace | null = workspace ? { branch: workspace.branch, workspace: workspace.title || workspace.name, project: workspace.projectDisplayName, additions: workspace.diffStat?.additions ?? 0, deletions: workspace.diffStat?.deletions ?? 0 } : null;
-  const title = chatTitle(chat);
+  const title = shownChatTitle(chat);
   const state = chatState(chat);
   const age = shortAge(chat.updatedAt, now);
   const tooltip = chatTooltip(chat, place, preview, now);
@@ -89,21 +90,21 @@ function ChatRow({ chat, now, c, theme, openScreen, touch, avatarStyles, muteIna
       </View>,
     );
   }
-  if (chat.source === "env") meta.push(<Meta key="outside" icon="Radio" text="From outside" c={c} font={font} />);
-  if (chat.pending > 1) meta.push(<Meta key="pending" icon="Hand" text={`${chat.pending} requests`} c={c} color={c.statusWarning} font={font} />);
+  if (chat.source === "env") meta.push(<Meta key="outside" icon="Radio" text={t("From outside")} c={c} font={font} />);
+  if (chat.pending > 1) meta.push(<Meta key="pending" icon="Hand" text={t("{count} requests", { count: chat.pending })} c={c} color={c.statusWarning} font={font} />);
 
   return (
     <><Pressable
       ref={(node) => { row.current = node; tip(node); }}
       accessibilityRole="button"
-      accessibilityLabel={`Open ${chat.pinned ? "pinned chat " : ""}${title}, ${state.text}, ${age === "now" ? "just now" : `${age} ago`}${preview ? `. ${preview}` : ""}`}
-      accessibilityActions={[{ name: "openBot", label: `Open ${chat.botName}` }, { name: "menu", label: "More actions" }]}
+      accessibilityLabel={`${t(chat.pinned ? "Open pinned chat {name}" : "Open {name}", { name: title })}, ${state.text}, ${age === t("now") ? t("just now") : t("{age} ago", { age })}${preview ? `. ${preview}` : ""}`}
+      accessibilityActions={[{ name: "openBot", label: t("Open {name}", { name: chat.botName }) }, { name: "menu", label: t("More actions") }]}
       onAccessibilityAction={(event) => (event.nativeEvent.actionName === "openBot" ? onOpenBot() : event.nativeEvent.actionName === "menu" ? onMenu() : undefined)}
       onPress={onOpen}
       onLongPress={onMenu}
       onHoverIn={() => setRowHovered(true)}
       onHoverOut={() => setRowHovered(false)}
-      onFocus={() => setFocused(true)}
+      onFocus={(event) => setFocused(keyboardFocus(event))}
       onBlur={() => setFocused(false)}
       {...({ onContextMenu: (event: { preventDefault?(): void }) => { event.preventDefault?.(); onMenu(); } } as object)}
       style={(pressState) => ({
@@ -122,13 +123,13 @@ function ChatRow({ chat, now, c, theme, openScreen, touch, avatarStyles, muteIna
     >
       {/* Provider identity is in the tooltip, not a static mark that resembles activity. */}
       <View style={[{ width: 28, alignItems: "center", gap: 5, paddingTop: 1 }, mutedStyle]}>
-        <Pressable ref={botTip as never} accessibilityRole="button" accessibilityLabel={`Open ${chat.botName}'s page`} onPress={onOpenBot} hitSlop={4} style={(state) => ({ borderRadius: 7, opacity: state.pressed ? 0.7 : 1, transform: [{ scale: hovered(state) ? 1.06 : 1 }] })}>
+        <Pressable ref={botTip as never} accessibilityRole="button" accessibilityLabel={t("Open {name}'s page", { name: chat.botName })} onPress={onOpenBot} hitSlop={4} style={(state) => ({ borderRadius: 7, opacity: state.pressed ? 0.7 : 1, transform: [{ scale: hovered(state) ? 1.06 : 1 }] })}>
           <BotAvatar avatar={chat.avatar} size={22} state={indicator} styles={avatarStyles} monochrome={dim && Platform.OS !== "web"} />
         </Pressable>
       </View>
       <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6, minHeight: 18 }}>
-          {chat.pinned ? <View accessibilityLabel="Pinned" style={mutedStyle}><Icon name="Pin" size={11} color={c.foregroundMuted} /></View> : null}
+          {chat.pinned ? <View accessibilityLabel={t("Pinned")} style={mutedStyle}><Icon name="Pin" size={11} color={c.foregroundMuted} /></View> : null}
           <Text testID="botwise-chat-title" style={[{ flex: 1, minWidth: 0, color: c.foreground, fontSize: font(13), fontWeight: waitingRow ? "600" : "500" }, mutedStyle]} numberOfLines={1}>
             {title}
           </Text>
@@ -140,7 +141,7 @@ function ChatRow({ chat, now, c, theme, openScreen, touch, avatarStyles, muteIna
             <Pressable
               ref={menuTip as never}
               accessibilityRole="button"
-              accessibilityLabel={`More actions for ${title}`}
+              accessibilityLabel={t("More actions for {name}", { name: title })}
               onPress={onMenu}
               onHoverIn={() => setMenuHovered(true)}
               onHoverOut={() => setMenuHovered(false)}
@@ -221,7 +222,7 @@ export function BotChatsSection({ theme, layout, openScreen }: PluginSidebarItem
   };
   const openChat = (chat: BotChat) => openScreen({ screenId: "open-chat", params: { agentId: chat.agentId, botId: chat.botId } });
   const openBots = () => openScreen({ screenId: "bots" });
-  const summary = [`${total} open ${total === 1 ? "chat" : "chats"}`, waiting ? `${waiting} waiting for you` : "", failed ? `${failed} failed` : "", unread ? `${unread} unread` : "", working ? `${working} working` : ""].filter(Boolean).join(", ");
+  const summary = [t(total === 1 ? "{count} open chat" : "{count} open chats", { count: total }), waiting ? t("{count} waiting for you", { count: waiting }) : "", failed ? t("{count} failed", { count: failed }) : "", unread ? t("{count} unread", { count: unread }) : "", working ? t("{count} working", { count: working }) : ""].filter(Boolean).join(", ");
 
   if (Platform.OS !== "web") return null;
 
@@ -235,7 +236,7 @@ export function BotChatsSection({ theme, layout, openScreen }: PluginSidebarItem
               <Pressable
                 accessibilityRole="button"
                 accessibilityState={{ expanded: !folded }}
-                accessibilityLabel={`${folded ? "Show" : "Hide"} Bots. ${summary}`}
+                accessibilityLabel={t(folded ? "Show Bots. {summary}" : "Hide Bots. {summary}", { summary })}
                 onPress={toggleFold}
                 style={(state) => ({ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 6, height: touch ? 44 : 32, paddingHorizontal: 8, borderRadius: 6, backgroundColor: hovered(state) ? c.surface2 : "transparent" })}
               >
@@ -243,7 +244,9 @@ export function BotChatsSection({ theme, layout, openScreen }: PluginSidebarItem
                   <Icon name={folded ? "ChevronRight" : "ChevronDown"} size={12} color={c.foregroundMuted} />
                 </View>
                 <Text style={{ color: c.foregroundMuted, fontSize: font(12), fontWeight: "600", letterSpacing: 0.2, flexShrink: 0 }} numberOfLines={1}>
-                  Bots
+                  {/* bot-chats.test.ts checks that this heading reads Bots
+                      in the source. */}
+                  {t("Bots")}
                 </Text>
                 {total > 0 ? <View testID="botwise-chat-count" style={{ minWidth: 18, height: 16, paddingHorizontal: 5, borderRadius: 8, backgroundColor: c.surface2, alignItems: "center", justifyContent: "center" }}>
                   <Text style={{ color: c.foregroundMuted, fontSize: font(10), fontWeight: "600" }}>{total}</Text>
@@ -252,7 +255,7 @@ export function BotChatsSection({ theme, layout, openScreen }: PluginSidebarItem
                   <View accessible={false} style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 6, height: 16, borderRadius: 8, flexShrink: 1, minWidth: 0, backgroundColor: `${c.statusWarning}22` }}>
                     <StatusIndicator state="needs_input" colors={c} size={10} />
                     <Text style={{ color: c.statusWarning, fontSize: font(10), fontWeight: "600" }} numberOfLines={1}>
-                      {waiting} waiting
+                      {t("{count} waiting", { count: waiting })}
                     </Text>
                   </View>
                 ) : null}
@@ -267,11 +270,11 @@ export function BotChatsSection({ theme, layout, openScreen }: PluginSidebarItem
                   </View>
                 ) : null}
               </Pressable>
-              <IconButton icon="Plus" label="New bot" onPress={() => openScreen({ screenId: "new-bot" })} c={c} touch={touch} />
-              <IconButton icon="ArrowUpRight" label="Open Botwise" onPress={openBots} c={c} touch={touch} />
+              <IconButton icon="Plus" label={t("New bot")} onPress={() => openScreen({ screenId: "new-bot" })} c={c} touch={touch} />
+              <IconButton icon="ArrowUpRight" label={t("Open Botwise")} onPress={openBots} c={c} touch={touch} />
             </View>
             {folded || chats.length === 0 ? null : (
-              <ScrollView ref={scroll} testID="botwise-chat-scroll" accessibilityLabel="Bot chats" nestedScrollEnabled keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator style={{ flexGrow: 0, flexShrink: 1, maxHeight: windowHeight * 0.5, ...(viewportHeight !== null ? { height: viewportHeight } : {}) }} contentContainerStyle={{ gap: 2 }}>
+              <ScrollView ref={scroll} testID="botwise-chat-scroll" accessibilityLabel={t("Bot chats")} nestedScrollEnabled keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator style={{ flexGrow: 0, flexShrink: 1, maxHeight: windowHeight * 0.5, ...(viewportHeight !== null ? { height: viewportHeight } : {}) }} contentContainerStyle={{ gap: 2 }}>
                 {chats.map((chat) => (
                   <View key={chat.agentId} onLayout={(event) => { const height = event.nativeEvent.layout.height; setRowHeights((previous) => { if (previous[chat.agentId] === height) return previous; const current = Object.fromEntries(chats.filter((row) => previous[row.agentId] !== undefined).map((row) => [row.agentId, previous[row.agentId]])); return { ...current, [chat.agentId]: height }; }); }}>
                   <ChatRow
@@ -323,17 +326,17 @@ export function OpenChatScreen({ params, navigation, theme, openScreen }: Plugin
   });
   const c = theme.colors;
   const font = fontScale(theme.fontSize);
-  const button = (label: string, onPress: () => void, primary: boolean) => (
-    <TipPressable tipColors={tipColors(c)} tooltip={label === "Open chat" ? "Open this chat in its workspace" : "Open the bot's page"} accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={(state) => ({ paddingHorizontal: 12, minHeight: 32, justifyContent: "center", borderRadius: 6, borderWidth: 1, borderColor: primary ? c.accent : c.border, backgroundColor: primary ? c.accent : "transparent", opacity: state.pressed ? 0.7 : 1 })}>
+  const button = (label: string, tooltip: string, onPress: () => void, primary: boolean) => (
+    <TipPressable tipColors={tipColors(c)} tooltip={tooltip} accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={(state) => ({ paddingHorizontal: 12, minHeight: 32, justifyContent: "center", borderRadius: 6, borderWidth: 1, borderColor: primary ? c.accent : c.border, backgroundColor: primary ? c.accent : "transparent", opacity: state.pressed ? 0.7 : 1 })}>
       <Text style={{ color: primary ? c.accentForeground : c.foreground, fontSize: font(13) }}>{label}</Text>
     </TipPressable>
   );
   return (
     <View style={{ padding: 24, gap: 12 }}>
-      <Text style={{ color: c.foregroundMuted, fontSize: font(13) }}>{canOpen ? "This chat opens in its workspace." : "This app cannot open the chat from here."}</Text>
+      <Text style={{ color: c.foregroundMuted, fontSize: font(13) }}>{t(canOpen ? "This chat opens in its workspace." : "This app cannot open the chat from here.")}</Text>
       <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-        {canOpen ? button("Open chat", openChat, true) : null}
-        {params.botId ? button("Open bot", openBot, !canOpen) : null}
+        {canOpen ? button(t("Open chat"), t("Open this chat in its workspace"), openChat, true) : null}
+        {params.botId ? button(t("Open bot"), t("Open the bot's page"), openBot, !canOpen) : null}
       </View>
     </View>
   );

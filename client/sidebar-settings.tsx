@@ -5,6 +5,7 @@ import { Text } from "react-native";
 import { type SidebarMode, sidebarSettings, toolPolicyRpc } from "../shared/bots";
 import { toolPolicyLines } from "./tool-policy";
 import { fontScale } from "./font-scale";
+import { serverText, t } from "./i18n";
 
 export const SIDEBAR_MODES: ReadonlyArray<{ value: SidebarMode; label: string }> = [
   { value: "needs-you", label: "Only bots that need you" },
@@ -33,22 +34,22 @@ export function SidebarSettingsScreen({ theme }: PluginSurfaceProps) {
   const values = settings.status === "ready" ? settings.values : sidebarSettings.schema.parse({});
   const save = (patch: Partial<typeof values>) => { if (settings.status === "ready") void settings.save({ ...settings.values, ...patch }, settings.revision); };
   return (
-    <SettingsSection title="Sidebar">
+    <SettingsSection title={t("Sidebar")}>
       <SettingsCard>
         <SettingsSelect
-          label="Bots in the sidebar"
-          hint="Saved on this device. With All bots, bots that need you are listed first."
+          label={t("Bots in the sidebar")}
+          hint={t("Saved on this device. With All bots, bots that need you are listed first.")}
           value={mode}
-          options={SIDEBAR_MODES}
+          options={SIDEBAR_MODES.map((option) => ({ ...option, label: t(option.label) }))}
           disabled={!ready}
-          error={saveError}
+          error={saveError && serverText(saveError)}
           onValueChange={(value) => void setMode(value)}
         />
-        <SettingsSelect label="Chat sort order" value={values.chatSort} options={[{ value: "attention", label: "Needs attention first" }, { value: "recent", label: "Most recent first" }]} disabled={settings.status !== "ready"} onValueChange={(chatSort) => save({ chatSort })} />
-        <SettingsSwitch label="Mute inactive chats" hint="Make settled chat content monochrome at your chosen opacity. State indicators keep their colors. Working, starting, approvals, errors and unread chats stay bright. Hover or keyboard focus restores color and opacity. Reduces contrast; does not mute notifications." value={values.muteInactiveChats} disabled={settings.status !== "ready"} onValueChange={(muteInactiveChats) => save({ muteInactiveChats })} />
-        <SettingsSelect label="Muted chat opacity" hint="Saved on this device. Default: 75%. At 100%, inactive chats are monochrome without fading." value={String(values.mutedChatOpacity)} options={Array.from({ length: 16 }, (_, index) => ({ value: String(25 + index * 5), label: `${25 + index * 5}%` }))} disabled={settings.status !== "ready" || !values.muteInactiveChats} onValueChange={(value) => save({ mutedChatOpacity: Number(value) })} />
+        <SettingsSelect label={t("Chat sort order")} value={values.chatSort} options={[{ value: "attention", label: t("Needs attention first") }, { value: "recent", label: t("Most recent first") }]} disabled={settings.status !== "ready"} onValueChange={(chatSort) => save({ chatSort })} />
+        <SettingsSwitch label={t("Mute inactive chats")} hint={t("Make settled chat content monochrome at your chosen opacity. State indicators keep their colors. Working, starting, approvals, errors and unread chats stay bright. Hover or keyboard focus restores color and opacity. Reduces contrast; does not mute notifications.")} value={values.muteInactiveChats} disabled={settings.status !== "ready"} onValueChange={(muteInactiveChats) => save({ muteInactiveChats })} />
+        <SettingsSelect label={t("Muted chat opacity")} hint={t("Saved on this device. Default: 75%. At 100%, inactive chats are monochrome without fading.")} value={String(values.mutedChatOpacity)} options={Array.from({ length: 16 }, (_, index) => ({ value: String(25 + index * 5), label: `${25 + index * 5}%` }))} disabled={settings.status !== "ready" || !values.muteInactiveChats} onValueChange={(value) => save({ mutedChatOpacity: Number(value) })} />
       </SettingsCard>
-      {!ready ? <Text style={{ color: theme.colors.foregroundMuted, fontSize: font(13) }}>Loading settings…</Text> : null}
+      {!ready ? <Text style={{ color: theme.colors.foregroundMuted, fontSize: font(13) }}>{t("Loading settings…")}</Text> : null}
       {toolPolicyLines(policy.data?.blocked ?? []).map((line) => <Text key={line} style={{ color: theme.colors.foregroundMuted, fontSize: font(13) }}>{line}</Text>)}
     </SettingsSection>
   );

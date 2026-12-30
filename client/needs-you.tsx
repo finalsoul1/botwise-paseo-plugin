@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Text, View } from "react-native";
 import { attentionSubscription, type Conversation, type PermissionSummary, rememberApprovalRpc, respondPermissionRpc } from "../shared/bots";
+import { dateLocale, serverText, t } from "./i18n";
 import { Button, errorText, FixedIcon, relativeTime, type Styles } from "./ui";
 import { StatusIndicator } from "./status-indicator";
 
@@ -45,17 +46,17 @@ function RequestBlock({ item, request, styles, navigation }: { item: NeedsYouIte
   const kind = KIND[request.kind];
   const c = styles.colors;
   const busy = answer.isPending;
-  const choices = request.actions.length > 0 ? request.actions.map((action) => ({ key: action.id, label: action.label, behavior: action.behavior, actionId: action.id })) : [
-    { key: "allow", label: "Allow", behavior: "allow" as const, actionId: undefined },
-    { key: "deny", label: "Deny", behavior: "deny" as const, actionId: undefined },
+  const choices = request.actions.length > 0 ? request.actions.map((action) => ({ key: action.id, label: serverText(action.label), behavior: action.behavior, actionId: action.id })) : [
+    { key: "allow", label: t("Allow"), behavior: "allow" as const, actionId: undefined },
+    { key: "deny", label: t("Deny"), behavior: "deny" as const, actionId: undefined },
   ];
   return (
     <View style={{ gap: 8 }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
         <FixedIcon name={kind.icon} size={14} color={c.statusWarning} />
-        <Text style={[styles.label, { color: c.statusWarning, flexShrink: 0 }]}>{kind.label}</Text>
+        <Text style={[styles.label, { color: c.statusWarning, flexShrink: 0 }]}>{t(kind.label)}</Text>
         <Text style={[styles.small, { flex: 1, minWidth: 0 }]} numberOfLines={1}>
-          · {request.title}
+          · {serverText(request.title)}
         </Text>
       </View>
       {request.detail ? (
@@ -63,10 +64,10 @@ function RequestBlock({ item, request, styles, navigation }: { item: NeedsYouIte
           {request.detail}
         </Text>
       ) : null}
-      {request.rememberable && request.cwd ? <Text style={styles.small} numberOfLines={1}>in {request.cwd}</Text> : null}
+      {request.rememberable && request.cwd ? <Text style={styles.small} numberOfLines={1}>{t("in {folder}", { folder: request.cwd })}</Text> : null}
       {answer.isSuccess ? (
         <Text style={styles.muted} accessibilityLiveRegion="polite">
-          Answered. Updating…
+          {t("Answered. Updating…")}
         </Text>
       ) : (
         <View style={styles.row}>
@@ -75,8 +76,8 @@ function RequestBlock({ item, request, styles, navigation }: { item: NeedsYouIte
                 <Button
                   key={choice.key}
                   kind={choice.behavior === "allow" ? "primary" : "secondary"}
-                  label={busy && pressed === choice.key ? (choice.behavior === "allow" ? "Allowing…" : "Denying…") : choice.label}
-                  tooltip={choice.behavior === "allow" ? `${choice.label}: let ${item.botName} go ahead` : `${choice.label}: ${item.botName} is told no and carries on`}
+                  label={busy && pressed === choice.key ? t(choice.behavior === "allow" ? "Allowing…" : "Denying…") : choice.label}
+                  tooltip={t(choice.behavior === "allow" ? "{label}: let {name} go ahead" : "{label}: {name} is told no and carries on", { label: choice.label, name: item.botName })}
                   disabled={busy}
                   styles={styles}
                   onPress={() => answer.mutate({ behavior: choice.behavior, actionId: choice.actionId, key: choice.key })}
@@ -86,15 +87,15 @@ function RequestBlock({ item, request, styles, navigation }: { item: NeedsYouIte
           {request.answerable && request.rememberable ? (
             <Button
               kind="secondary"
-              label={busy && pressed === "always" ? "Allowing…" : "Always allow"}
-              tooltip={`Allow now, and let ${item.botName} run exactly this command${request.cwd ? ` in ${request.cwd}` : ""} again without asking. Remove it in the bot's Settings.`}
+              label={t(busy && pressed === "always" ? "Allowing…" : "Always allow")}
+              tooltip={request.cwd ? t("Allow now, and let {name} run exactly this command in {folder} again without asking. Remove it in the bot's Settings.", { name: item.botName, folder: request.cwd }) : t("Allow now, and let {name} run exactly this command again without asking. Remove it in the bot's Settings.", { name: item.botName })}
               disabled={busy}
               styles={styles}
               onPress={() => answer.mutate({ behavior: "allow", key: "always" })}
             />
           ) : null}
-          {navigation ? <Button kind={request.answerable ? "quiet" : "primary"} label={request.answerable ? "Open chat" : "Answer in chat"} tooltip={request.answerable ? "See the whole request in its chat" : "This request needs the chat: it shows more than fits here"} icon="ArrowUpRight" styles={styles} onPress={() => navigation.openAgent({ agentId: item.conversation.agentId })} /> : null}
-          {!request.answerable && !navigation ? <Text style={styles.muted}>Answer it in the chat.</Text> : null}
+          {navigation ? <Button kind={request.answerable ? "quiet" : "primary"} label={t(request.answerable ? "Open chat" : "Answer in chat")} tooltip={t(request.answerable ? "See the whole request in its chat" : "This request needs the chat: it shows more than fits here")} icon="ArrowUpRight" styles={styles} onPress={() => navigation.openAgent({ agentId: item.conversation.agentId })} /> : null}
+          {!request.answerable && !navigation ? <Text style={styles.muted}>{t("Answer it in the chat.")}</Text> : null}
         </View>
       )}
       {answer.error ? (
@@ -116,22 +117,22 @@ export function NeedsYouCard({ item, styles, navigation, showBot }: { item: Need
       <View style={styles.spread}>
         <Text style={[styles.title, { flexShrink: 1, fontWeight: "600" }]} numberOfLines={1}>
           {showBot ? <Text style={{ color: c.foregroundMuted, fontWeight: "400" }}>{item.botName} · </Text> : null}
-          {conversation.title || "New chat"}
+          {conversation.title || t("New chat")}
         </Text>
-        <Text style={[styles.small, { flexShrink: 0 }]} numberOfLines={1} accessibilityLabel={`Updated ${new Date(conversation.updatedAt).toLocaleString()}`}>
+        <Text style={[styles.small, { flexShrink: 0 }]} numberOfLines={1} accessibilityLabel={t("Updated {time}", { time: new Date(conversation.updatedAt).toLocaleString(dateLocale()) })}>
           {relativeTime(conversation.updatedAt)}
         </Text>
       </View>
-      {conversation.source === "env" ? <Text style={styles.small}>From outside · memory read-only</Text> : null}
+      {conversation.source === "env" ? <Text style={styles.small}>{t("From outside · memory read-only")}</Text> : null}
       {conversation.needsYou === "permission"
         ? conversation.requests.map((request) => <RequestBlock key={request.id} item={item} request={request} styles={styles} navigation={navigation} />)
         : null}
-      {conversation.needsYou === "permission" && conversation.requests.length === 0 ? <Text style={styles.warning}>Waiting for your approval.</Text> : null}
+      {conversation.needsYou === "permission" && conversation.requests.length === 0 ? <Text style={styles.warning}>{t("Waiting for your approval.")}</Text> : null}
       {conversation.needsYou === "error" ? (
         <View style={{ gap: 8 }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-            <StatusIndicator state="failed" colors={c} size={14} label="Stopped with an error" />
-            <Text style={[styles.label, { color: c.statusDanger }]}>Stopped with an error</Text>
+            <StatusIndicator state="failed" colors={c} size={14} label={t("Stopped with an error")} />
+            <Text style={[styles.label, { color: c.statusDanger }]}>{t("Stopped with an error")}</Text>
           </View>
           {conversation.lastError ? (
             <Text selectable style={styles.code}>
@@ -140,7 +141,7 @@ export function NeedsYouCard({ item, styles, navigation, showBot }: { item: Need
           ) : null}
           {navigation ? (
             <View style={styles.row}>
-              <Button kind="primary" label="Open chat" icon="ArrowUpRight" styles={styles} onPress={() => navigation.openAgent({ agentId: conversation.agentId })} />
+              <Button kind="primary" label={t("Open chat")} icon="ArrowUpRight" styles={styles} onPress={() => navigation.openAgent({ agentId: conversation.agentId })} />
             </View>
           ) : null}
         </View>

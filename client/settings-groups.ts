@@ -1,3 +1,5 @@
+import { t } from "./i18n";
+
 // Bot settings, grouped as the owner thinks of them, with the words each section can be found by. Knowledge (what the
 // bot knows and can use) has its own tab; Settings holds how it works and who reaches it.
 export type SettingsSectionId = "notifications" | "instructions" | "skills" | "skills-tools" | "tidy" | "items" | "workers" | "look" | "remembered" | "who" | "connectors" | "pause" | "delete";
@@ -42,7 +44,7 @@ export function filterSettings(query: string, titles: Partial<Record<SettingsSec
   return all.map((group) => ({
     ...group,
     sections: group.sections.filter((section) => {
-      const text = `${group.title} ${titles[section.id] ?? ""} ${section.words}`.toLowerCase();
+      const text = `${group.title} ${t(group.title)} ${titles[section.id] ?? ""} ${section.words} ${t(section.words)}`.toLowerCase();
       return words.every((word) => text.includes(word));
     }),
   })).filter((group) => group.sections.length);

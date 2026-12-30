@@ -2,9 +2,9 @@ import { useRpc } from "@getpaseo/plugin/client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Text, View } from "react-native";
-import { TextInput } from "@getpaseo/plugin/client/ui";
 import { type BotFile, type FileKind, fileHistoryRpc, fileVersionRpc, MAX_FILE_CHARS, saveFileRpc } from "../shared/bots";
-import { Button, errorText, relativeTime, Section, type Styles } from "./ui";
+import { dateLocale, t } from "./i18n";
+import { Button, errorText, relativeTime, Section, type Styles, TextInput } from "./ui";
 
 const TEXT: Record<FileKind, { title: string; file: string; help: string; empty: string }> = {
   soul: { title: "Instructions", file: "SOUL.md", help: "What the bot does and how. Every chat starts from this; open chats pick up changes when they reopen.", empty: "" },
@@ -28,21 +28,21 @@ function History({ botId, kind, styles, onRestore }: { botId: string; kind: File
   return (
     <View style={{ gap: 8 }}>
       <View style={styles.row}>
-        <Button kind="quiet" icon="History" label={open ? "Hide earlier versions" : `Earlier versions${versions.length ? ` (${versions.length})` : ""}`} styles={styles} onPress={() => setOpen(!open)} />
+        <Button kind="quiet" icon="History" label={open ? t("Hide earlier versions") : `${t("Earlier versions")}${versions.length ? ` (${versions.length})` : ""}`} styles={styles} flush="start" onPress={() => setOpen(!open)} />
       </View>
       {open ? (
         history.error ? (
-          <Text style={styles.danger}>Could not load versions: {errorText(history.error)}</Text>
+          <Text style={styles.danger}>{t("Could not load versions: {error}", { error: errorText(history.error) })}</Text>
         ) : versions.length === 0 ? (
-          <Text style={styles.muted}>No earlier versions yet. Each save keeps the text it replaces.</Text>
+          <Text style={styles.muted}>{t("No earlier versions yet. Each save keeps the text it replaces.")}</Text>
         ) : (
           <View style={styles.list}>
             {versions.map((version) => (
               <View key={version.id} style={[styles.listRow, styles.spread, { flexDirection: "row" }]}>
-                <Text style={styles.muted} accessibilityLabel={`Replaced ${new Date(version.savedAt).toLocaleString()}, ${version.chars} characters`}>
-                  Replaced {relativeTime(version.savedAt)} · {version.chars.toLocaleString()} chars
+                <Text style={styles.muted} accessibilityLabel={t("Replaced {time}, {count} characters", { time: new Date(version.savedAt).toLocaleString(dateLocale()), count: version.chars })}>
+                  {t("Replaced {time}", { time: relativeTime(version.savedAt) })} · {t("{count} chars", { count: version.chars.toLocaleString(dateLocale()) })}
                 </Text>
-                <Button kind="quiet" icon="RotateCcw" label={restore.isPending && restore.variables === version.id ? "Loading…" : "Load"} hint="Puts this version in the editor. Save to keep it." disabled={restore.isPending} styles={styles} onPress={() => restore.mutate(version.id)} />
+                <Button kind="quiet" icon="RotateCcw" label={restore.isPending && restore.variables === version.id ? t("Loading…") : t("Load")} hint={t("Puts this version in the editor. Save to keep it.")} disabled={restore.isPending} styles={styles} center flush="end" onPress={() => restore.mutate(version.id)} />
               </View>
             ))}
           </View>
@@ -78,25 +78,25 @@ export function FileEditor({ botId, kind, file, styles, note }: { botId: string;
   const copy = TEXT[kind];
 
   return (
-    <Section title={copy.title} styles={styles} action={<Text style={styles.small}>{copy.file}</Text>}>
-      <Text style={styles.muted}>{copy.help}</Text>
+    <Section title={t(copy.title)} styles={styles} action={<Text style={styles.small}>{copy.file}</Text>}>
+      <Text style={styles.muted}>{t(copy.help)}</Text>
       {note ? <Text style={styles.small}>{note}</Text> : null}
-      <TextInput accessibilityLabel={copy.title} style={styles.editor} multiline value={text} onChangeText={setText} autoCapitalize="none" autoCorrect={false} placeholder={copy.empty || undefined} />
+      <TextInput styles={styles} accessibilityLabel={t(copy.title)} style={styles.editor} multiline value={text} onChangeText={setText} autoCapitalize="none" autoCorrect={false} placeholder={copy.empty ? t(copy.empty) : undefined} />
       <View style={styles.spread}>
         <Text style={over ? styles.danger : styles.small}>
-          {text.length.toLocaleString()} / {MAX_FILE_CHARS.toLocaleString()} characters
+          {t("{count} / {max} characters", { count: text.length.toLocaleString(dateLocale()), max: MAX_FILE_CHARS.toLocaleString(dateLocale()) })}
         </Text>
         <View style={styles.row}>
-          {dirty ? <Button kind="quiet" label="Discard" styles={styles} onPress={() => setText(base.text)} /> : null}
-          <Button kind="primary" label={save.isPending ? "Saving…" : dirty ? "Save" : "Saved"} disabled={!dirty || over || save.isPending} styles={styles} onPress={() => save.mutate()} />
+          {dirty ? <Button kind="quiet" label={t("Discard")} styles={styles} onPress={() => setText(base.text)} /> : null}
+          <Button kind="primary" label={t(save.isPending ? "Saving…" : dirty ? "Save" : "Saved")} disabled={!dirty || over || save.isPending} styles={styles} onPress={() => save.mutate()} />
         </View>
       </View>
       {stale && dirty ? (
         <View style={[styles.row, { justifyContent: "space-between" }]}>
-          <Text style={styles.warning}>This file changed since you opened it.</Text>
+          <Text style={styles.warning}>{t("This file changed since you opened it.")}</Text>
           <Button
-            label="Load the new text"
-            hint="Replaces your unsaved edits"
+            label={t("Load the new text")}
+            hint={t("Replaces your unsaved edits")}
             styles={styles}
             onPress={() => {
               setText(file.text);

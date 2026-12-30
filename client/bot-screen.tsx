@@ -8,6 +8,7 @@ import { botNavigation, BOT_TABS, type BotSection, type BotTab, sectionTab } fro
 import { botStats, botStatusWord, needsCount } from "./bot-overview-model";
 import { ChatsTab } from "./chats-tab";
 import { HomeTab } from "./home-tab";
+import { t } from "./i18n";
 import { ItemView } from "./item-view";
 import { useLiveBots } from "./needs-you";
 import { SettingsTab } from "./settings-tab";
@@ -38,14 +39,14 @@ export function BotScreen({ theme, layout, params, navigation, openScreen }: Pro
   const go = (next: { tab?: BotTab; item?: number | null; section?: BotSection }) =>
     openScreen({ screenId: "bot", params: { botId, tab: next.section ? sectionTab(next.section) : next.tab ?? tab, ...(next.item ? { item: String(next.item) } : {}), ...(next.section ? { section: next.section } : {}) } });
 
-  if (botId === "" || (data.error && /No bot with id/.test(errorText(data.error)))) {
+  if (botId === "" || (data.error && /No bot with id/.test(data.error.message))) {
     return (
       <View style={[styles.screen, styles.content]}>
         <View style={[styles.emptyState, { borderStyle: "solid" }]}>
           <FixedIcon name="Bot" size={28} color={styles.colors.foregroundMuted} />
-          <Text style={styles.section}>This bot no longer exists</Text>
-          <Text style={[styles.muted, { textAlign: "center" }]}>It may have been deleted on another device. Its chats stay in History.</Text>
-          <Button kind="secondary" icon="ChevronLeft" label="Back to Bots" styles={styles} onPress={() => openScreen({ screenId: "bots" })} />
+          <Text style={styles.section}>{t("This bot no longer exists")}</Text>
+          <Text style={[styles.muted, { textAlign: "center" }]}>{t("It may have been deleted on another device. Its chats stay in History.")}</Text>
+          <Button kind="secondary" icon="ChevronLeft" label={t("Back to Bots")} styles={styles} onPress={() => openScreen({ screenId: "bots" })} />
         </View>
       </View>
     );
@@ -65,8 +66,8 @@ export function BotScreen({ theme, layout, params, navigation, openScreen }: Pro
     return (
       <View style={[styles.screen, styles.content]}>
         <View style={styles.banner}>
-          <Text accessibilityRole="alert" style={styles.danger}>Couldn't load this bot: {errorText(data.error)}</Text>
-          <Button kind="secondary" label="Try again" styles={styles} onPress={() => void data.refetch()} />
+          <Text accessibilityRole="alert" style={styles.danger}>{t("Couldn't load this bot: {error}", { error: errorText(data.error) })}</Text>
+          <Button kind="secondary" label={t("Try again")} styles={styles} onPress={() => void data.refetch()} />
         </View>
       </View>
     );
@@ -88,30 +89,30 @@ export function BotScreen({ theme, layout, params, navigation, openScreen }: Pro
           <View style={{ flex: 1, minWidth: 180, gap: 6 }}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
               <Text accessibilityRole="header" style={[styles.heading, { fontSize: styles.font(22) }]} numberOfLines={1}>{bot.name}</Text>
-              <View style={styles.pill} accessibilityLabel={`Status: ${status.word}`}>
+              <View style={styles.pill} accessibilityLabel={t("Status: {status}", { status: status.word })}>
                 <View style={{ width: 7, height: 7, borderRadius: 999, backgroundColor: toneColor }} />
                 <Text style={styles.pillText}>{status.word}</Text>
               </View>
             </View>
-            <Text style={styles.body} numberOfLines={2}>{bot.purpose || "No purpose yet. Tell it what it is for in its first chat."}</Text>
+            <Text style={styles.body} numberOfLines={2}>{bot.purpose || t("No purpose yet. Tell it what it is for in its first chat.")}</Text>
             <Text style={styles.small} numberOfLines={1} selectable>{bot.provider} · {bot.model} · {bot.cwd}</Text>
           </View>
           <View style={[styles.row, { flexShrink: 0 }]}>
-            {navigation ? <Button kind="primary" icon="MessageSquare" label={chat.isPending ? "Opening…" : "Chat"} disabled={chat.isPending || (!bot.enabled && !bot.homeChatId)} hint="Opens the bot's Home Chat" styles={styles} onPress={() => chat.mutate()} /> : null}
-            <Button kind="secondary" icon={bot.enabled ? "Pause" : "Play"} label={toggle.isPending ? "Saving…" : bot.enabled ? "Pause" : "Resume"} tooltip={bot.enabled ? "Stop new chats, automations and background runs; open chats keep working" : "Turn the bot back on"} disabled={toggle.isPending} styles={styles} onPress={() => toggle.mutate(!bot.enabled)} />
+            {navigation ? <Button kind="primary" icon="MessageSquare" label={t(chat.isPending ? "Opening…" : "Chat")} disabled={chat.isPending || (!bot.enabled && !bot.homeChatId)} hint={t("Opens the bot's Home Chat")} styles={styles} onPress={() => chat.mutate()} /> : null}
+            <Button kind="secondary" icon={bot.enabled ? "Pause" : "Play"} label={t(toggle.isPending ? "Saving…" : bot.enabled ? "Pause" : "Resume")} tooltip={t(bot.enabled ? "Stop new chats, automations and background runs; open chats keep working" : "Turn the bot back on")} disabled={toggle.isPending} styles={styles} onPress={() => toggle.mutate(!bot.enabled)} />
           </View>
         </View>
         <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
           {stats.map((stat) => (
             <StatTile key={stat.id} label={stat.label} value={stat.value} styles={styles} tone={stat.attention ? c.statusWarning : undefined}
-              hint={stat.id === "next" ? "Open Automations" : "Open Work"} onPress={() => go({ tab: stat.id === "next" ? "automations" : "home", item: null })} />
+              hint={t(stat.id === "next" ? "Open Automations" : "Open Work")} onPress={() => go({ tab: stat.id === "next" ? "automations" : "home", item: null })} />
           ))}
         </View>
         {bot.unreadResult ? (
           <View style={[styles.banner, { flexDirection: "row", alignItems: "center", gap: 10 }]}>
             <FixedIcon name={bot.unreadResult.failed ? "CircleAlert" : "Inbox"} size={15} color={bot.unreadResult.failed ? c.statusDanger : c.accent} />
-            <Text accessibilityLiveRegion="polite" style={[styles.body, { flex: 1 }]}>An unread {bot.unreadResult.failed ? "failure" : "result"} is waiting in its chat.</Text>
-            {navigation ? <Button kind="quiet" size="small" label="Open" styles={styles} onPress={() => navigation.openAgent({ agentId: bot.unreadResult!.agentId })} /> : null}
+            <Text accessibilityLiveRegion="polite" style={[styles.body, { flex: 1 }]}>{t(bot.unreadResult.failed ? "An unread failure is waiting in its chat." : "An unread result is waiting in its chat.")}</Text>
+            {navigation ? <Button kind="quiet" size="small" label={t("Open")} styles={styles} center onPress={() => navigation.openAgent({ agentId: bot.unreadResult!.agentId })} /> : null}
           </View>
         ) : null}
         {chat.error ? <Text style={styles.danger}>{errorText(chat.error)}</Text> : null}
@@ -119,17 +120,17 @@ export function BotScreen({ theme, layout, params, navigation, openScreen }: Pro
       </View>
 
       {data.error ? <View style={styles.banner}>
-        <Text accessibilityRole="alert" style={styles.danger}>Couldn't refresh this bot: {errorText(data.error)}. Showing the last loaded state; open drafts are kept.</Text>
-        <Button kind="quiet" label="Try refresh again" styles={styles} onPress={() => void data.refetch()} />
+        <Text accessibilityRole="alert" style={styles.danger}>{t("Couldn't refresh this bot: {error}. Showing the last loaded state; open drafts are kept.", { error: errorText(data.error) })}</Text>
+        <Button kind="quiet" label={t("Try refresh again")} styles={styles} onPress={() => void data.refetch()} />
       </View> : null}
 
-      <NavTabs<BotTab> styles={styles} value={tab} onChange={(next) => go({ tab: next, item: null })} tabs={BOT_TABS.map((entry) => ({ ...entry, count: entry.id === "home" ? needs || undefined : undefined }))} />
+      <NavTabs<BotTab> styles={styles} value={tab} onChange={(next) => go({ tab: next, item: null })} tabs={BOT_TABS.map((entry) => ({ ...entry, label: t(entry.label), count: entry.id === "home" ? needs || undefined : undefined }))} />
 
       {tab === "home" && item ? <ItemView botId={bot.id} botName={bot.name} item={item} styles={styles} navigation={navigation} onBack={() => go({ tab: "home", item: null })} /> : null}
       {tab === "home" && itemNumber && !item ? (
         <View style={{ gap: 8 }}>
-          <Text style={styles.muted}>Item #{itemNumber} is no longer here.</Text>
-          <Button kind="secondary" icon="ChevronLeft" label="Work" styles={styles} onPress={() => go({ tab: "home", item: null })} />
+          <Text style={styles.muted}>{t("Item #{number} is no longer here.", { number: itemNumber })}</Text>
+          <Button kind="secondary" icon="ChevronLeft" label={t("Work")} styles={styles} onPress={() => go({ tab: "home", item: null })} />
         </View>
       ) : null}
       {tab === "home" && !itemNumber ? <ProposedChanges botId={bot.id} styles={styles} /> : null}

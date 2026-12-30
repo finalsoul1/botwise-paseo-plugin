@@ -3,8 +3,10 @@ import { copyText, Icon, TextInput, useToast } from "@getpaseo/plugin/client/ui"
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { archiveChatRpc, type BotChat, chatPrefsRpc } from "../shared/bots";
-import { type ChatMenuAction as Action, chatMenuActions, chatTitle } from "./bot-chats-model";
+import { type ChatMenuAction as Action, chatMenuActions, chatTitle, shownChatTitle } from "./bot-chats-model";
+import { t } from "./i18n";
 import { useTooltip } from "./tooltip";
+import { errorText } from "./ui";
 import { fontScale } from "./font-scale";
 
 const hovered = (state: object) => Boolean((state as { hovered?: boolean }).hovered);
@@ -45,10 +47,10 @@ export function ChatMenu({ chat, openChat, theme, close, openScreen }: Pick<Plug
       setBusy(true);
       try {
         await setPrefs({ agentId: chat.agentId, title: naming ?? "", ...(chat.automationId ? { runIds: chat.runIds } : {}) });
-        toast.show(naming?.trim() ? `Renamed to “${naming.trim()}”` : "Original name restored", { variant: "success" });
+        toast.show(naming?.trim() ? t("Renamed to {name}", { name: `“${naming.trim()}”` }) : t("Original name restored"), { variant: "success" });
         close();
       } catch (error) {
-        toast.show(`Couldn't rename: ${error instanceof Error ? error.message : String(error)}`, { variant: "error" });
+        toast.show(t("Couldn't rename: {error}", { error: errorText(error) }), { variant: "error" });
       } finally {
         setBusy(false);
       }
@@ -61,14 +63,14 @@ export function ChatMenu({ chat, openChat, theme, close, openScreen }: Pick<Plug
       openScreen,
       copy: (text, what) =>
         void copyText(text).then(
-          () => toast.show(`${what} copied`, { variant: "success" }),
-          (error: unknown) => toast.show(`Couldn't copy: ${error instanceof Error ? error.message : String(error)}`, { variant: "error" }),
+          () => toast.show(t("{what} copied", { what: t(what) }), { variant: "success" }),
+          (error: unknown) => toast.show(t("Couldn't copy: {error}", { error: errorText(error) }), { variant: "error" }),
         ),
       pin: async (pinned) => {
         try {
           await setPrefs({ agentId: chat.agentId, pinned, ...(chat.automationId ? { runIds: chat.runIds } : {}) });
         } catch (error) {
-          toast.show(`Couldn't ${pinned ? "pin" : "unpin"}: ${error instanceof Error ? error.message : String(error)}`, { variant: "error" });
+          toast.show(t(pinned ? "Couldn't pin: {error}" : "Couldn't unpin: {error}", { error: errorText(error) }), { variant: "error" });
           throw error;
         }
       },
@@ -77,9 +79,9 @@ export function ChatMenu({ chat, openChat, theme, close, openScreen }: Pick<Plug
         setBusy(true);
         try {
           await archiveChat({ agentId: chat.agentId });
-          toast.show(`Archived “${chatTitle(chat)}”`, { variant: "success" });
+          toast.show(t("Archived {name}", { name: `“${shownChatTitle(chat)}”` }), { variant: "success" });
         } catch (error) {
-          toast.show(`Couldn't archive: ${error instanceof Error ? error.message : String(error)}`, { variant: "error" });
+          toast.show(t("Couldn't archive: {error}", { error: errorText(error) }), { variant: "error" });
           throw error;
         } finally {
           setBusy(false);
@@ -93,11 +95,11 @@ export function ChatMenu({ chat, openChat, theme, close, openScreen }: Pick<Plug
     if (naming !== null) {
       return (
         <View style={{ minWidth: 260, padding: 8, gap: 8 }}>
-          <Text style={{ color: c.foregroundMuted, fontSize: font(11) }}>Rename · empty restores the original name</Text>
-          <TextInput accessibilityLabel="Chat name" autoFocus value={naming} maxLength={120} onChangeText={setNaming} onSubmitEditing={() => void saveName()} style={{ borderWidth: 1, borderColor: c.border, borderRadius: 6, paddingHorizontal: 8, minHeight: 32, color: c.foreground, fontSize: font(13) }} />
+          <Text style={{ color: c.foregroundMuted, fontSize: font(11) }}>{t("Rename · empty restores the original name")}</Text>
+          <TextInput accessibilityLabel={t("Chat name")} autoFocus value={naming} maxLength={120} onChangeText={setNaming} onSubmitEditing={() => void saveName()} style={{ borderWidth: 1, borderColor: c.border, borderRadius: 6, paddingHorizontal: 8, minHeight: 32, color: c.foreground, fontSize: font(13) }} />
           <View style={{ flexDirection: "row", gap: 6, justifyContent: "flex-end" }}>
-            <Pressable accessibilityRole="button" onPress={() => setNaming(null)} style={{ paddingHorizontal: 10, minHeight: 28, justifyContent: "center" }}><Text style={{ color: c.foregroundMuted, fontSize: font(13) }}>Cancel</Text></Pressable>
-            <Pressable accessibilityRole="button" disabled={busy} onPress={() => void saveName()} style={{ paddingHorizontal: 10, minHeight: 28, justifyContent: "center", borderRadius: 6, backgroundColor: c.accent, opacity: busy ? 0.5 : 1 }}><Text style={{ color: c.accentForeground, fontSize: font(13) }}>{busy ? "Saving…" : "Save"}</Text></Pressable>
+            <Pressable accessibilityRole="button" onPress={() => setNaming(null)} style={{ paddingHorizontal: 10, minHeight: 28, justifyContent: "center" }}><Text style={{ color: c.foregroundMuted, fontSize: font(13) }}>{t("Cancel")}</Text></Pressable>
+            <Pressable accessibilityRole="button" disabled={busy} onPress={() => void saveName()} style={{ paddingHorizontal: 10, minHeight: 28, justifyContent: "center", borderRadius: 6, backgroundColor: c.accent, opacity: busy ? 0.5 : 1 }}><Text style={{ color: c.accentForeground, fontSize: font(13) }}>{t(busy ? "Saving…" : "Save")}</Text></Pressable>
           </View>
         </View>
       );
@@ -105,7 +107,7 @@ export function ChatMenu({ chat, openChat, theme, close, openScreen }: Pick<Plug
     return (
       <View accessibilityRole="menu" style={{ minWidth: 220, padding: 4 }}>
         <Text style={{ color: c.foregroundMuted, fontSize: font(11), paddingHorizontal: 10, paddingTop: 4, paddingBottom: 6 }} numberOfLines={1}>
-          {chat.botName} · {chatTitle(chat)}
+          {chat.botName} · {shownChatTitle(chat)}
         </Text>
         <MenuItem action={first} theme={theme} onDone={close} busy={busy} />
         {normal.map((action) => (

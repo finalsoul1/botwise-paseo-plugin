@@ -1,6 +1,7 @@
 import { pipelineDefinitionSchema, pipelineInputsSchema, type PipelineDefinition, type PipelineInputs, type PipelineStep, type PipelineRun } from "../shared/pipelines";
 import type { PipelineAction } from "../shared/pipeline-rpc";
 import { defaultRecurrence, recurrenceError } from "../shared/automation-recurrence";
+import { t } from "./i18n";
 
 export const NEW_PIPELINE_ID = "00000000-0000-0000-0000-000000000000";
 
@@ -14,7 +15,7 @@ export function confirmationIsStale(confirmation: RunConfirmation, run: Confirma
   return confirmation.runId !== run.id || confirmation.action.expectedRevision !== run.revision || confirmation.instances.length !== run.instances.length || confirmation.instances.some((previous) => !run.instances.some((current) => current.id === previous.id && current.generation === previous.generation && current.attemptId === previous.attemptId));
 }
 export function confirmedRunAction(confirmation: RunConfirmation, run: ConfirmationRun): ReviewedRunAction {
-  if (confirmationIsStale(confirmation, run)) throw new Error("Run changed. Review the latest state and open a new confirmation.");
+  if (confirmationIsStale(confirmation, run)) throw new Error(t("Run changed. Review the latest state and open a new confirmation."));
   return { ...confirmation.action };
 }
 export function compileStartRequest(definition: PipelineDefinition, overrides: PipelineInputs) {
@@ -39,7 +40,7 @@ export function compileInputRows(rows: InputRow[]): Pick<PipelineDefinition, "in
   const inputs: PipelineInputs = {};
   const requiredInputs: string[] = [];
   for (const row of rows) {
-    if (Object.hasOwn(inputs, row.name)) throw new Error(`Duplicate input ${row.name}`);
+    if (Object.hasOwn(inputs, row.name)) throw new Error(t("Duplicate input {name}", { name: row.name }));
     Object.defineProperty(inputs, row.name, { value: row.kind === "list" ? parseLines(row.value) : row.value, enumerable: true, configurable: true, writable: true });
     if (row.required) requiredInputs.push(row.name);
   }
@@ -64,26 +65,31 @@ export function removePipelineStep(steps: PipelineStep[], id: string): PipelineS
 }
 export function compileStartInputs(definition: PipelineDefinition, overrides: PipelineInputs): PipelineInputs {
   const values = pipelineInputsSchema.parse({ ...definition.inputs, ...overrides });
-  for (const name of definition.requiredInputs) if (!Object.hasOwn(values, name) || (typeof values[name] === "string" && !values[name].trim())) throw new Error(`Required input ${name} is missing`);
-  for (const step of definition.steps) if (step.mapInput && !Array.isArray(values[step.mapInput])) throw new Error(`Mapped input ${step.mapInput} must be a nonempty list`);
+  for (const name of definition.requiredInputs) if (!Object.hasOwn(values, name) || (typeof values[name] === "string" && !values[name].trim())) throw new Error(t("Required input {name} is missing", { name }));
+  for (const step of definition.steps) if (step.mapInput && !Array.isArray(values[step.mapInput])) throw new Error(t("Mapped input {name} must be a nonempty list", { name: step.mapInput }));
   return values;
+}
+// Zod writes limits into its messages, so they become a placeholder before the lookup.
+function issueText(message: string): string {
+  const limit = /[<>]=(\d+)/.exec(message)?.[1];
+  return limit ? t(message.replace(`=${limit}`, "={limit}"), { limit }) : t(message);
 }
 export function validateEditorDefinition(value: PipelineDefinition, availableBotIds?: string[]): PipelineDefinition {
   const checked = pipelineDefinitionSchema.safeParse(value);
   if (!checked.success) {
     const issue = checked.error.issues[0];
-    throw new Error(`${issue.path.join(" > ") || "Workflow"}: ${issue.message}`);
+    throw new Error(`${issue.path.map((part) => typeof part === "string" ? t(part) : String(part)).join(" > ") || t("Workflow")}: ${issueText(issue.message)}`);
   }
   const definition = checked.data;
   const steps = new Map(definition.steps.map((step) => [step.id, step]));
-  if (steps.size !== definition.steps.length) throw new Error("Use a unique ID for every step");
+  if (steps.size !== definition.steps.length) throw new Error(t("Use a unique ID for every step"));
   const visited = new Set<string>();
   const visiting = new Set<string>();
   const visit = (id: string) => {
-    if (visiting.has(id)) throw new Error(`Prerequisite cycle at ${id}`);
+    if (visiting.has(id)) throw new Error(t("Prerequisite cycle at {id}", { id }));
     if (visited.has(id)) return;
     const step = steps.get(id);
-    if (!step) throw new Error(`Missing prerequisite ${id}`);
+    if (!step) throw new Error(t("Missing prerequisite {id}", { id }));
     visiting.add(id);
     step.needs.forEach(visit);
     visiting.delete(id);
@@ -91,13 +97,13 @@ export function validateEditorDefinition(value: PipelineDefinition, availableBot
   };
   definition.steps.forEach((step) => {
     visit(step.id);
-    if (step.mapInput && !Array.isArray(definition.inputs[step.mapInput])) throw new Error(`Mapped input ${step.mapInput} must be a declared list`);
-    if (availableBotIds && step.botIds.some((id) => !availableBotIds.includes(id))) throw new Error(`Choose an available bot for ${step.title}`);
+    if (step.mapInput && !Array.isArray(definition.inputs[step.mapInput])) throw new Error(t("Mapped input {name} must be a declared list", { name: step.mapInput }));
+    if (availableBotIds && step.botIds.some((id) => !availableBotIds.includes(id))) throw new Error(t("Choose an available bot for {step}", { step: step.title }));
   });
   if (definition.schedule) {
     const schedule = definition.schedule;
     const problem = recurrenceError({ ...defaultRecurrence(schedule.kind), time: schedule.time, minute: schedule.time.slice(3), weekdays: [schedule.day], cron: schedule.cron });
-    if (problem) throw new Error(problem);
+    if (problem) throw new Error(t(problem));
     if (schedule.timezone) new Intl.DateTimeFormat("en", { timeZone: schedule.timezone });
   }
   if (definition.active && definition.schedule) compileStartInputs(definition, {});

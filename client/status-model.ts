@@ -1,5 +1,7 @@
 import { type BotAttention, needs } from "../shared/bots";
 import { chatStatus, type AttentionReason, type ChatState } from "../shared/chat-state";
+import { t } from "./i18n";
+
 export type StatusState = ChatState;
 // Morphise's status spinner speeds: one turn per 0.9 s while busy, 2.4 s for everything else that shows a mark.
 export const STATUS_SPIN_MS = { fast: 900, slow: 2400 } as const;
@@ -50,9 +52,9 @@ export function attentionState(bot: BotAttention): StatusState {
 
 export function attentionSummary(bot: BotAttention): string {
   const count = needs(bot);
-  if (count === 0) return bot.open === 0 ? "Idle" : `${bot.open} chat${bot.open === 1 ? "" : "s"}`;
-  const reasons = [bot.items ? (bot.items === 1 ? "A decision" : `${bot.items} decisions`) : null, bot.permission ? "Waiting for approval" : null, bot.error ? "Stopped with an error" : null].filter(Boolean).join(" · ");
-  return `${count} needs you · ${reasons}`;
+  if (count === 0) return bot.open === 0 ? t("Idle") : t(bot.open === 1 ? "{count} chat" : "{count} chats", { count: bot.open });
+  const reasons = [bot.items ? t(bot.items === 1 ? "A decision" : "{count} decisions", { count: bot.items }) : null, bot.permission ? t("Waiting for approval") : null, bot.error ? t("Stopped with an error") : null].filter(Boolean).join(" · ");
+  return t("{count} needs you · {reasons}", { count, reasons });
 }
 
 export function outcomeState(outcome: string): StatusState {

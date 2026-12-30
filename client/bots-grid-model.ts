@@ -1,4 +1,5 @@
 import type { BotSummary } from "../shared/bots";
+import { t } from "./i18n";
 
 // Columns for the bot grid from the space it has: one on a phone, two on a narrow window, three when wide.
 export function gridColumns(width: number, compact: boolean): number {
@@ -14,7 +15,7 @@ export function crewCard(summary: BotSummary): CrewCard {
   const needs = open.filter((conversation) => conversation.needsYou).length + summary.items.needsYou;
   const working = open.filter((conversation) => conversation.status === "running" && !conversation.needsYou).length + summary.items.working;
   const state = !summary.bot.enabled ? "paused" : needs ? "needs" : working ? "working" : "idle";
-  const line = state === "paused" ? "Paused" : state === "needs" ? `${needs} need${needs === 1 ? "s" : ""} you` : state === "working" ? `Working on ${working}` : summary.items.open ? `${summary.items.open} open item${summary.items.open === 1 ? "" : "s"}` : "Ready for work";
+  const line = state === "paused" ? t("Paused") : state === "needs" ? t(needs === 1 ? "{count} needs you" : "{count} need you", { count: needs }) : state === "working" ? t("Working on {count}", { count: working }) : summary.items.open ? t(summary.items.open === 1 ? "{count} open item" : "{count} open items", { count: summary.items.open }) : t("Ready for work");
   return { needs, working, automations: summary.automations, state, line };
 }
 

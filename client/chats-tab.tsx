@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Text, View } from "react-native";
 import type { Conversation, HomeData } from "../shared/bots";
 import { acknowledgeResultRpc } from "../shared/bots";
+import { serverText, t } from "./i18n";
 import { FixedIcon, relativeTime, SectionHeader, StatusText, type Styles, Tip } from "./ui";
 
 const SHOWN = 8;
@@ -34,15 +35,15 @@ export function ChatsTab({ data, styles, navigation }: { data: HomeData; styles:
   const c = styles.colors;
 
   const row = (conversation: Conversation, kind: "home" | "chat" | "worker") => {
-    const title = kind === "home" ? "Home Chat" : conversation.title || "New chat";
+    const title = kind === "home" ? t("Home Chat") : conversation.title || t("New chat");
     const icon = kind === "worker" ? "GitBranch" : kind === "home" ? "House" : conversation.source === "env" ? "Webhook" : "MessageSquare";
     return (
       <Tip
         key={conversation.agentId}
         styles={styles}
-        tooltip={navigation ? `Open ${title}` : "This app can't open chats from here"}
+        tooltip={navigation ? t("Open {title}", { title }) : t("This app can't open chats from here")}
         accessibilityRole="button"
-        accessibilityLabel={`Open ${title}`}
+        accessibilityLabel={t("Open {title}", { title })}
         accessibilityState={{ disabled: !navigation }}
         disabled={!navigation}
         onPress={() => { navigation?.openAgent({ agentId: conversation.agentId }); const result = data.bot.unreadResult; if (navigation && result?.agentId === conversation.agentId) void acknowledge({ botId: data.bot.id, resultId: result.id, agentId: conversation.agentId }); }}
@@ -57,9 +58,9 @@ export function ChatsTab({ data, styles, navigation }: { data: HomeData; styles:
           </Text>
           <View style={styles.row}>
             <StatusText conversation={conversation} styles={styles} />
-            {conversation.source === "env" ? <Text style={styles.small}>· From outside</Text> : null}
-            {kind === "worker" ? <Text style={styles.small}>· Worker</Text> : null}
-            {data.bot.unreadResult?.agentId === conversation.agentId ? <Text style={styles.link}>· Unread result</Text> : null}
+            {conversation.source === "env" ? <Text style={styles.small}>· {t("From outside")}</Text> : null}
+            {kind === "worker" ? <Text style={styles.small}>· {t("Worker")}</Text> : null}
+            {data.bot.unreadResult?.agentId === conversation.agentId ? <Text style={styles.link}>· {t("Unread result")}</Text> : null}
           </View>
         </View>
         <Text style={[styles.small, { flexShrink: 0 }]}>{relativeTime(conversation.updatedAt)}</Text>
@@ -71,29 +72,29 @@ export function ChatsTab({ data, styles, navigation }: { data: HomeData; styles:
     return (
       <View style={styles.emptyState}>
         <FixedIcon name="MessagesSquare" size={28} color={c.foregroundMuted} />
-        <Text style={styles.section}>No chats yet</Text>
-        <Text style={[styles.muted, { textAlign: "center" }]}>Chats you start with {data.bot.name}, and the workers it starts for code work, show here.</Text>
+        <Text style={styles.section}>{t("No chats yet")}</Text>
+        <Text style={[styles.muted, { textAlign: "center" }]}>{t("Chats you start with {name}, and the workers it starts for code work, show here.", { name: data.bot.name })}</Text>
       </View>
     );
   }
   return (
     <View style={{ gap: 16 }}>
-      {data.conversationsError ? <Text style={styles.danger}>Couldn't load chats: {data.conversationsError}</Text> : null}
+      {data.conversationsError ? <Text style={styles.danger}>{t("Couldn't load chats: {error}", { error: serverText(data.conversationsError) })}</Text> : null}
       {home ? <View style={[styles.card, { padding: 4, gap: 0 }]}>{[row(home, "home"), ...workersOf(home).map((worker) => row(worker, "worker"))]}</View> : null}
       {shown.length ? <View style={{ gap: 4 }}>
-        <SectionHeader title="Other chats" count={rest.length} icon="MessagesSquare" styles={styles} />
+        <SectionHeader title={t("Other chats")} count={rest.length} icon="MessagesSquare" styles={styles} />
         <View style={[styles.card, { padding: 4, gap: 0 }]}>
       {shown.flatMap((conversation) => [row(conversation, "chat"), ...workersOf(conversation).map((worker) => row(worker, "worker"))])}
         </View>
       </View> : null}
       {rest.length > shown.length ? (
-        <Tip styles={styles} accessibilityRole="button" accessibilityLabel={`Show ${rest.length - shown.length} more chats`} onPress={() => setShowAll(true)} style={styles.moreRow}>
-          <Text style={styles.link}>Show {rest.length - shown.length} more</Text>
+        <Tip styles={styles} accessibilityRole="button" accessibilityLabel={t("Show {count} more chats", { count: rest.length - shown.length })} onPress={() => setShowAll(true)} style={styles.moreRow}>
+          <Text style={styles.link}>{t("Show {count} more", { count: rest.length - shown.length })}</Text>
         </Tip>
       ) : null}
       {archived.length ? (
-        <Tip styles={styles} accessibilityRole="button" accessibilityLabel={showArchived ? "Hide archived chats" : `Show ${archived.length} archived chats`} accessibilityState={{ expanded: showArchived }} onPress={() => setShowArchived(!showArchived)} style={styles.moreRow}>
-          <Text style={styles.link}>{showArchived ? "Hide archived" : `Show ${archived.length} archived`}</Text>
+        <Tip styles={styles} accessibilityRole="button" accessibilityLabel={t(showArchived ? "Hide archived chats" : "Show {count} archived chats", { count: archived.length })} accessibilityState={{ expanded: showArchived }} onPress={() => setShowArchived(!showArchived)} style={styles.moreRow}>
+          <Text style={styles.link}>{t(showArchived ? "Hide archived" : "Show {count} archived", { count: archived.length })}</Text>
         </Tip>
       ) : null}
       {showArchived ? archived.flatMap((conversation) => [row(conversation, "chat"), ...workersOf(conversation).map((worker) => row(worker, "worker"))]) : null}

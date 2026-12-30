@@ -2,30 +2,31 @@ import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import { useState } from "react";
 import { Text, View } from "react-native";
 import type { Conversation } from "../shared/bots";
+import { dateLocale, t } from "./i18n";
 import { relativeTime, StatusText, type Styles, Tip } from "./ui";
 
 function Row({ conversation, styles, navigation }: { conversation: Conversation; styles: Styles; navigation: PluginScreenProps["navigation"] }) {
-  const title = conversation.title || "New chat";
+  const title = conversation.title || t("New chat");
   const content = (
     <View style={styles.listRow}>
       <View style={styles.spread}>
         <Text style={[styles.title, { flexShrink: 1 }]} numberOfLines={1}>
           {title}
         </Text>
-        <Text style={[styles.small, { flexShrink: 0 }]} numberOfLines={1} accessibilityLabel={`Updated ${new Date(conversation.updatedAt).toLocaleString()}`}>
+        <Text style={[styles.small, { flexShrink: 0 }]} numberOfLines={1} accessibilityLabel={t("Updated {time}", { time: new Date(conversation.updatedAt).toLocaleString(dateLocale()) })}>
           {relativeTime(conversation.updatedAt)}
         </Text>
       </View>
       <View style={styles.row}>
         <StatusText conversation={conversation} styles={styles} />
-        {conversation.source === "env" ? <Text style={styles.small}>· From outside</Text> : null}
-        {conversation.archived ? <Text style={styles.small}>· Archived</Text> : null}
+        {conversation.source === "env" ? <Text style={styles.small}>· {t("From outside")}</Text> : null}
+        {conversation.archived ? <Text style={styles.small}>· {t("Archived")}</Text> : null}
       </View>
     </View>
   );
   if (!navigation) return content;
   return (
-    <Tip styles={styles} accessibilityRole="button" accessibilityLabel={`Open ${title}`} onPress={() => navigation.openAgent({ agentId: conversation.agentId })} style={{ borderRadius: 6 }}>
+    <Tip styles={styles} accessibilityRole="button" accessibilityLabel={t("Open {title}", { title })} onPress={() => navigation.openAgent({ agentId: conversation.agentId })} style={{ borderRadius: 6 }}>
       {content}
     </Tip>
   );
@@ -46,11 +47,11 @@ export function ConversationList({ conversations, styles, navigation, empty }: {
           ))}
         </View>
       ) : (
-        <Text style={styles.muted}>No open chats.</Text>
+        <Text style={styles.muted}>{t("No open chats.")}</Text>
       )}
       {archived.length > 0 ? (
-        <Tip styles={styles} accessibilityRole="button" accessibilityLabel={showArchived ? "Hide archived chats" : `Show ${archived.length} archived chats`} accessibilityState={{ expanded: showArchived }} onPress={() => setShowArchived(!showArchived)} style={[styles.moreRow, { paddingLeft: 4 }]}>
-          <Text style={styles.link}>{showArchived ? "Hide archived" : `Show ${archived.length} archived`}</Text>
+        <Tip styles={styles} accessibilityRole="button" accessibilityLabel={t(showArchived ? "Hide archived chats" : "Show {count} archived chats", { count: archived.length })} accessibilityState={{ expanded: showArchived }} onPress={() => setShowArchived(!showArchived)} style={[styles.moreRow, { paddingLeft: 4 }]}>
+          <Text style={styles.link}>{t(showArchived ? "Hide archived" : "Show {count} archived", { count: archived.length })}</Text>
         </Tip>
       ) : null}
       {showArchived ? (

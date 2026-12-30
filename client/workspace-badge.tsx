@@ -2,6 +2,7 @@ import { type PluginWorkspaceRowBadgeItemProps, useAgent, useAgents } from "@get
 import { WorkspaceRowBadge } from "@getpaseo/plugin/client/ui";
 import { BOT_METADATA_KEY } from "../shared/bots";
 import { useBotNames } from "./composer-picker";
+import { t } from "./i18n";
 
 function botIdOf(metadata: Readonly<Record<string, unknown>>): string | null {
   const value = metadata[BOT_METADATA_KEY];
@@ -18,5 +19,5 @@ export function WorkspaceBotBadge({ workspaceId }: PluginWorkspaceRowBadgeItemPr
   if (!botId) return null;
   const bot = names.data?.bots.find((candidate) => candidate.id === botId);
   if (!bot) return null;
-  return <WorkspaceRowBadge icon="Bot" label={bot.name} accessibilityLabel={`Bot ${bot.name} works here`} />;
+  return <WorkspaceRowBadge icon="Bot" label={bot.name} accessibilityLabel={t("Bot {name} works here", { name: bot.name })} />;
 }

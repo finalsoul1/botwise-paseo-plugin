@@ -1,9 +1,11 @@
 import type { PluginScreenProps } from "@getpaseo/plugin/client";
-import { Icon, ScrollView } from "@getpaseo/plugin/client/ui";
-import { type ReactNode, useMemo, useState } from "react";
+import { Icon, ScrollView, SettingsSelect, SettingsSwitch, TextInput as PaseoTextInput } from "@getpaseo/plugin/client/ui";
+import { type ComponentProps, type ReactNode, useMemo, useState } from "react";
 import { Platform, Text, View } from "react-native";
 import { controlGeometry } from "./control-policy";
 import { fontScale } from "./font-scale";
+import { dateLocale, serverText, t } from "./i18n";
+import { useRevealSelected } from "./reveal-selected";
 import { TipPressable } from "./tip-pressable";
 import type { TooltipColors } from "./tooltip";
 import type { Conversation } from "../shared/bots";
@@ -63,7 +65,7 @@ export function useStyles(theme: Theme, compact: boolean) {
       link: { color: c.accent, fontSize: font(13), lineHeight: font(18, "base") },
       itemRow: { flexDirection: "row" as const, alignItems: "center" as const, gap: 8, minHeight: compact ? 48 : 40, paddingVertical: 6, paddingHorizontal: 6, borderRadius: 8 },
       moreRow: { minHeight: compact ? 40 : 32, justifyContent: "center" as const, paddingLeft: 30, borderRadius: 8 },
-      banner: { borderRadius: 10, padding: 12, backgroundColor: c.surface1, borderWidth: 1, borderColor: c.border },
+      banner: { borderRadius: 10, padding: 12, gap: 8, backgroundColor: c.surface1, borderWidth: 1, borderColor: c.border },
       emptyState: { alignItems: "center" as const, gap: 10, paddingVertical: 36, paddingHorizontal: 16, borderRadius: 12, borderWidth: 1, borderStyle: "dashed" as const, borderColor: c.border },
       optionButton: { borderWidth: 1, borderColor: c.border, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8, minHeight: 36, justifyContent: "center" as const, backgroundColor: c.surface1, gap: 2 },
       recommended: { borderRadius: 4, paddingHorizontal: 5, paddingVertical: 1, backgroundColor: c.accent },
@@ -71,11 +73,12 @@ export function useStyles(theme: Theme, compact: boolean) {
       statusPill: { flexDirection: "row" as const, alignItems: "center" as const, gap: 6, borderWidth: 1, borderColor: c.border, borderRadius: 999, paddingHorizontal: 10, minHeight: compact ? 40 : 30 },
       fields: { gap: 8, borderTopWidth: 1, borderBottomWidth: 1, borderColor: c.border, paddingVertical: 10 },
       fieldRow: { flexDirection: "row" as const, gap: 12, alignItems: "flex-start" as const },
-      fieldLabel: { color: c.foregroundMuted, fontSize: font(13), lineHeight: font(20, "base"), width: 96 },
+      fieldLabel: { color: c.foregroundMuted, fontSize: font(13), lineHeight: font(20, "base"), width: font(96, "base") },
       chipLink: { flexDirection: "row" as const, alignItems: "center" as const, gap: 4, borderWidth: 1, borderColor: c.border, borderRadius: 999, paddingHorizontal: 8, minHeight: compact ? 36 : 28, maxWidth: 260 },
-      markdown: { borderRadius: 8 },
+      // Inherited by the host's inline code on web, where a long path has no other place to break.
+      markdown: { borderRadius: 8, minWidth: 0, maxWidth: "100%" as const, ...(Platform.OS === "web" ? { overflowWrap: "anywhere" } : null) },
       activityRow: { flexDirection: "row" as const, gap: 10, paddingVertical: 6 },
-      activityDot: { width: 6, height: 6, borderRadius: 999, backgroundColor: c.border, marginTop: 7 },
+      activityDot: { width: 6, height: 6, borderRadius: 999, backgroundColor: c.foregroundMuted, marginTop: 7 },
       tabBar: { flexDirection: "row" as const, gap: 2, padding: 2, borderRadius: 999, backgroundColor: c.surface1, alignSelf: "flex-start" as const },
       tab: { paddingHorizontal: 12, minHeight: geometry.minHeight - 4, borderRadius: 999, justifyContent: "center" as const, flexDirection: "row" as const, alignItems: "center" as const, gap: 6 },
       tabOn: { backgroundColor: c.surface2 },
@@ -87,7 +90,7 @@ export function useStyles(theme: Theme, compact: boolean) {
       // A card the owner presses: a slightly stronger border and fill on hover, a ring on focus.
       cardHover: { borderColor: c.foregroundMuted, backgroundColor: c.surface2 },
       // Page navigation: one row of icon tabs on a hairline, the current one underlined in the accent.
-      navBar: { flexDirection: "row" as const, gap: compact ? 2 : 4, borderBottomWidth: 1, borderColor: c.border },
+      navBar: { flexGrow: 1, flexDirection: "row" as const, gap: compact ? 2 : 4, borderBottomWidth: 1, borderColor: c.border },
       navTab: { flexDirection: "row" as const, alignItems: "center" as const, gap: 6, paddingHorizontal: compact ? 10 : 12, minHeight: touch ? 44 : 38, borderBottomWidth: 2, borderColor: "transparent", marginBottom: -1 },
       navTabOn: { borderColor: c.accent },
       stat: { flexGrow: 1, flexBasis: (compact ? "45%" : 0) as `${number}%` | number, minWidth: compact ? 0 : 110, borderWidth: 1, borderColor: c.border, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, gap: 2, backgroundColor: c.surface1 },
@@ -98,6 +101,8 @@ export function useStyles(theme: Theme, compact: boolean) {
       // The hover fill every pressable row and link on a screen uses.
       hover: { backgroundColor: c.surface2 },
       focus: { borderColor: c.accent, outlineColor: c.accent, outlineWidth: 2, outlineOffset: 1, outlineStyle: "solid" as const },
+      // A scrolling row clips anything drawn outside it, so tabs draw the ring inside.
+      focusInside: { outlineColor: c.accent, outlineWidth: 2, outlineOffset: -2, outlineStyle: "solid" as const },
       font,
       touch,
       compact,
@@ -111,13 +116,15 @@ export function Disclosure({ title, summary, children, styles, initiallyOpen = f
   const [chosen, setOpen] = useState(initiallyOpen);
   const open = chosen || forceOpen;
   return <View style={{ borderTopWidth: 1, borderColor: styles.colors.border }}>
-    <Tip styles={styles} accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ expanded: open }} tooltip={`${open ? "Collapse" : "Expand"} ${title.toLowerCase()}`} onPress={() => setOpen(!open)} style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: styles.touch ? 56 : 48, paddingVertical: 12, paddingHorizontal: 4, borderRadius: 6 }}>
+    <Tip styles={styles} accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ expanded: open }} tooltip={t(open ? "Collapse {title}" : "Expand {title}", { title: title.toLowerCase() })} onPress={() => setOpen(!open)} style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: styles.touch ? 56 : 48, paddingVertical: 12, paddingHorizontal: 4, marginHorizontal: -4, borderRadius: 6 }}>
       <View style={{ flex: 1, gap: 3 }}><Text style={styles.section}>{title}</Text>{summary ? <Text style={styles.small} numberOfLines={2}>{summary}</Text> : null}</View>
       <FixedIcon name={open ? "ChevronDown" : "ChevronRight"} size={14} color={styles.colors.foregroundMuted} />
     </Tip>
     <View style={open ? { paddingTop: 4, paddingBottom: 20, gap: 16 } : { display: "none" }}>{children}</View>
   </View>;
 }
+
+const FLUSH_PADDING = 8;
 
 type ButtonKind = "primary" | "secondary" | "danger" | "quiet";
 const BUTTON: Record<ButtonKind, { box: "primary" | "secondary" | "dangerButton" | "quiet"; text: "primaryText" | "secondaryText" | "dangerText" | "quietText" }> = {
@@ -126,6 +133,27 @@ const BUTTON: Record<ButtonKind, { box: "primary" | "secondary" | "dangerButton"
   danger: { box: "dangerButton", text: "dangerText" },
   quiet: { box: "quiet", text: "quietText" },
 };
+
+// On web a mouse click also fires onFocus; the ring is for keyboard focus only.
+export function keyboardFocus(event: { target: unknown }): boolean {
+  if (Platform.OS !== "web") return true;
+  return (event.target as { matches?(selector: string): boolean } | null)?.matches?.(":focus-visible") ?? true;
+}
+
+export function TextInput({ styles, ...props }: ComponentProps<typeof PaseoTextInput> & { styles: Styles }) {
+  return <PaseoTextInput placeholderTextColor={styles.colors.foregroundMuted} {...props} />;
+}
+
+// Paseo's setting rows carry a 16px inset meant for a SettingsCard. In a form without one, these line up with the fields around them.
+const FORM_ROW = { marginHorizontal: -16 };
+
+export function FormSwitch(props: ComponentProps<typeof SettingsSwitch>) {
+  return <View style={FORM_ROW}><SettingsSwitch {...props} /></View>;
+}
+
+export function FormSelect(props: ComponentProps<typeof SettingsSelect>) {
+  return <View style={FORM_ROW}><SettingsSelect {...props} /></View>;
+}
 
 export function hovered(state: object): boolean {
   return Boolean((state as { hovered?: boolean }).hovered);
@@ -156,13 +184,15 @@ export function Tip({ styles, tooltip, style, hoverFill = true, ...props }: Omit
   );
 }
 
+// `flush` lines a quiet button's label up with the edge of the text around it. `center` is for rows taller than the button.
 // `hint` is spoken and shown as the tooltip (say why a button is disabled there); `tooltip` overrides what hovering shows.
-export function Button({ label, onPress, styles, kind = "secondary", disabled = false, hint, tooltip, icon, size = "normal" }: { label: string; onPress(): void; styles: Styles; kind?: ButtonKind; disabled?: boolean; hint?: string; tooltip?: string; icon?: string; size?: "normal" | "small" }) {
+export function Button({ label, onPress, styles, kind = "secondary", disabled = false, hint, tooltip, icon, size = "normal", flush, center = false }: { label: string; onPress(): void; styles: Styles; kind?: ButtonKind; disabled?: boolean; hint?: string; tooltip?: string; icon?: string; size?: "normal" | "small"; flush?: "start" | "end"; center?: boolean }) {
   const [focused, setFocused] = useState(false);
   const [hover, setHover] = useState(false);
   const look = BUTTON[kind];
   const textStyle = styles[look.text];
   const geometry = controlGeometry(styles.touch, size === "small");
+  const edge = flush ? { paddingHorizontal: FLUSH_PADDING, [flush === "start" ? "marginLeft" : "marginRight"]: -(FLUSH_PADDING + 1) } : null;
   return (
     <TipPressable
       tooltip={tooltip ?? hint ?? label}
@@ -172,12 +202,12 @@ export function Button({ label, onPress, styles, kind = "secondary", disabled = 
       accessibilityHint={hint}
       accessibilityState={{ disabled }}
       disabled={disabled}
-      onFocus={() => setFocused(true)}
+      onFocus={(event) => setFocused(keyboardFocus(event))}
       onBlur={() => setFocused(false)}
       onHoverIn={() => setHover(true)}
       onHoverOut={() => setHover(false)}
       onPress={onPress}
-      style={(state) => [styles[look.box], { minHeight: geometry.minHeight, paddingHorizontal: geometry.paddingHorizontal }, hover && !disabled && kind === "quiet" ? styles.hover : null, focused && !disabled ? styles.focus : null, state.pressed ? { opacity: 0.85 } : null, disabled && styles.disabled]}
+      style={(state) => [styles[look.box], { minHeight: geometry.minHeight, paddingHorizontal: geometry.paddingHorizontal }, edge, center ? { alignSelf: "center" } : null, hover && !disabled && kind === "quiet" ? styles.hover : null, focused && !disabled ? styles.focus : null, state.pressed ? { opacity: 0.85 } : null, disabled && styles.disabled]}
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 }}>
         {icon ? <FixedIcon name={icon} size={geometry.iconSize} color={kind === "quiet" && hover ? styles.colors.foreground : textStyle.color} /> : null}
@@ -189,7 +219,7 @@ export function Button({ label, onPress, styles, kind = "secondary", disabled = 
   );
 }
 
-export function Chip({ label, on, onPress, styles, disabled = false, role = "radio", tooltip }: { label: string; on: boolean; onPress(): void; styles: Styles; disabled?: boolean; role?: "radio" | "tab"; tooltip?: string }) {
+export function Chip({ label, on, onPress, styles, disabled = false, role = "radio", tooltip, onLayout, onKeyboardFocus }: { label: string; on: boolean; onPress(): void; styles: Styles; disabled?: boolean; role?: "radio" | "tab"; tooltip?: string; onLayout?: ComponentProps<typeof View>["onLayout"]; onKeyboardFocus?(): void }) {
   const [focused, setFocused] = useState(false);
   return (
     <TipPressable
@@ -197,9 +227,10 @@ export function Chip({ label, on, onPress, styles, disabled = false, role = "rad
       tipColors={tipColors(styles)}
       accessibilityRole={role}
       accessibilityLabel={label}
+      onLayout={onLayout}
       accessibilityState={role === "tab" ? { selected: on, disabled } : { checked: on, disabled }}
       disabled={disabled}
-      onFocus={() => setFocused(true)}
+      onFocus={(event) => { if (!keyboardFocus(event)) return; setFocused(true); onKeyboardFocus?.(); }}
       onBlur={() => setFocused(false)}
       onPress={onPress}
       style={(state) => [styles.chip, on ? styles.chipOn : hovered(state) && !disabled ? styles.hover : null, focused && !disabled ? styles.focus : null, disabled && styles.disabled]}
@@ -224,7 +255,7 @@ export function Field({ label, children, styles, error, help, details }: { label
       <Text style={styles.label}>{label}</Text>
       {children}
       {help ? <Text style={styles.small}>{help}</Text> : null}
-      {details ? <Text style={styles.small}>Details: {details}</Text> : null}
+      {details ? <Text style={styles.small}>{t("Details: {details}", { details })}</Text> : null}
       {error ? <Text style={styles.danger}>{error}</Text> : null}
     </View>
   );
@@ -253,13 +284,14 @@ export function Section({ title, count, action, styles, children, live }: { titl
 // The page's main navigation: icons and labels, the current tab underlined, a count badge where something needs the owner.
 export function NavTabs<Id extends string>({ tabs, value, onChange, styles }: { tabs: ReadonlyArray<{ id: Id; label: string; icon: string; count?: number }>; value: Id; onChange(id: Id): void; styles: Styles }) {
   const [focused, setFocused] = useState<Id | null>(null);
+  const reveal = useRevealSelected(value);
   const c = styles.colors;
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} accessibilityRole="tablist" style={{ flexGrow: 0 }} contentContainerStyle={styles.navBar}>
+    <ScrollView {...reveal.row} horizontal showsHorizontalScrollIndicator={false} accessibilityRole="tablist" style={{ flexGrow: 0 }} contentContainerStyle={styles.navBar}>
       {tabs.map((tab) => {
         const on = tab.id === value;
         return (
-          <TipPressable key={tab.id} tipColors={tipColors(styles)} tooltip={tab.count ? `${tab.label} · ${tab.count} need${tab.count === 1 ? "s" : ""} you` : tab.label} accessibilityRole="tab" accessibilityState={{ selected: on }} aria-selected={on} accessibilityLabel={tab.count ? `${tab.label}, ${tab.count} need you` : tab.label} onFocus={() => setFocused(tab.id)} onBlur={() => setFocused(null)} onPress={() => onChange(tab.id)} style={(state) => [styles.navTab, on && styles.navTabOn, !on && hovered(state) ? { borderColor: c.border } : null, focused === tab.id ? styles.focus : null]}>
+          <TipPressable key={tab.id} tipColors={tipColors(styles)} tooltip={tab.count ? t(tab.count === 1 ? "{label} · {count} needs you" : "{label} · {count} need you", { label: tab.label, count: tab.count }) : tab.label} accessibilityRole="tab" accessibilityState={{ selected: on }} aria-selected={on} accessibilityLabel={tab.count ? t("{label}, {count} need you", { label: tab.label, count: tab.count }) : tab.label} onLayout={reveal.item(tab.id).onLayout} onFocus={(event) => { if (!keyboardFocus(event)) return; setFocused(tab.id); reveal.item(tab.id).onKeyboardFocus(); }} onBlur={() => setFocused(null)} onPress={() => onChange(tab.id)} style={(state) => [styles.navTab, on && styles.navTabOn, !on && hovered(state) ? { borderColor: c.border } : null, focused === tab.id ? styles.focusInside : null]}>
             <FixedIcon name={tab.icon} size={15} color={on ? c.foreground : c.foregroundMuted} />
             <Text style={on ? styles.tabTextOn : styles.tabText}>{tab.label}</Text>
             {tab.count ? (
@@ -289,7 +321,7 @@ export function StatTile({ label, value, styles, tone, hint, onPress }: { label:
 // Grey blocks the shape of what is loading, so the page does not jump when it arrives.
 export function Skeleton({ styles, lines = 3, height = 14 }: { styles: Styles; lines?: number; height?: number }) {
   return (
-    <View style={{ gap: 10 }} accessibilityLabel="Loading" accessibilityLiveRegion="polite">
+    <View style={{ gap: 10 }} accessibilityLabel={t("Loading")} accessibilityLiveRegion="polite">
       {Array.from({ length: lines }, (_, index) => <View key={index} style={[styles.skeleton, { height, width: index === lines - 1 ? "60%" : "100%" }]} />)}
     </View>
   );
@@ -311,12 +343,13 @@ export function SectionHeader({ title, count, action, styles, icon }: { title: s
 
 export function Tabs<Id extends string>({ tabs, value, onChange, styles }: { tabs: ReadonlyArray<{ id: Id; label: string; count?: number }>; value: Id; onChange(id: Id): void; styles: Styles }) {
   const [focused, setFocused] = useState<Id | null>(null);
+  const reveal = useRevealSelected(value);
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} accessibilityRole="tablist" style={{ flexGrow: 0 }} contentContainerStyle={styles.tabBar}>
+    <ScrollView {...reveal.row} horizontal showsHorizontalScrollIndicator={false} accessibilityRole="tablist" style={{ flexGrow: 0 }} contentContainerStyle={styles.tabBar}>
       {tabs.map((tab) => {
         const on = tab.id === value;
         return (
-          <TipPressable key={tab.id} tipColors={tipColors(styles)} tooltip={tab.count ? `${tab.label} · ${tab.count} need${tab.count === 1 ? "s" : ""} you` : tab.label} accessibilityRole="tab" accessibilityState={{ selected: on }} aria-selected={on} accessibilityLabel={tab.count ? `${tab.label}, ${tab.count} need you` : tab.label} onFocus={() => setFocused(tab.id)} onBlur={() => setFocused(null)} onPress={() => onChange(tab.id)} style={(state) => [styles.tab, on && styles.tabOn, !on && hovered(state) ? styles.hover : null, focused === tab.id ? styles.focus : null]}>
+          <TipPressable key={tab.id} tipColors={tipColors(styles)} tooltip={tab.count ? t(tab.count === 1 ? "{label} · {count} needs you" : "{label} · {count} need you", { label: tab.label, count: tab.count }) : tab.label} accessibilityRole="tab" accessibilityState={{ selected: on }} aria-selected={on} accessibilityLabel={tab.count ? t("{label}, {count} need you", { label: tab.label, count: tab.count }) : tab.label} onLayout={reveal.item(tab.id).onLayout} onFocus={(event) => { if (!keyboardFocus(event)) return; setFocused(tab.id); reveal.item(tab.id).onKeyboardFocus(); }} onBlur={() => setFocused(null)} onPress={() => onChange(tab.id)} style={(state) => [styles.tab, on && styles.tabOn, !on && hovered(state) ? styles.hover : null, focused === tab.id ? styles.focusInside : null]}>
             <Text style={on ? styles.tabTextOn : styles.tabText}>{tab.label}</Text>
             {tab.count ? (
               <View style={styles.countBadge}>
@@ -342,7 +375,7 @@ const STATUS: Record<Conversation["status"], { label: string; icon: string }> = 
 export function StatusText({ conversation, styles }: { conversation: Pick<Conversation, "status" | "needsYou" | "requiresAttention" | "attentionReason" | "waitingOn">; styles: Styles }) {
   const c = styles.colors;
   const state = conversationState(conversation.status, conversation.needsYou, conversation.requiresAttention, conversation.attentionReason, conversation.waitingOn);
-  const label = { loading: "Starting", running: "Working", waiting: "Waiting", needs_input: "Needs input", failed: "Failed", attention: "Unread result", done: "Idle / Done" }[state];
+  const label = t({ loading: "Starting", running: "Working", waiting: "Waiting", needs_input: "Needs input", failed: "Failed", attention: "Unread result", done: "Idle / Done" }[state]);
   const color = statusColor(c, state);
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
@@ -356,15 +389,15 @@ export function relativeTime(iso: string, now = Date.now()): string {
   const then = Date.parse(iso);
   if (Number.isNaN(then)) return "";
   const minutes = Math.round((now - then) / 60_000);
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return `${minutes}m ago`;
+  if (minutes < 1) return t("just now");
+  if (minutes < 60) return t("{count}m ago", { count: minutes });
   const hours = Math.round(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
+  if (hours < 24) return t("{count}h ago", { count: hours });
   const days = Math.round(hours / 24);
-  if (days < 7) return `${days}d ago`;
-  return new Date(then).toLocaleDateString();
+  if (days < 7) return t("{count}d ago", { count: days });
+  return new Date(then).toLocaleDateString(dateLocale());
 }
 
 export function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  return serverText(error instanceof Error ? error.message : String(error));
 }

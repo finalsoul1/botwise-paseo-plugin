@@ -5,6 +5,7 @@ import { attentionSubscription, type BotAttention } from "../shared/bots";
 import { boundBotOf, chatFooterBot, FOOTER_INSET, turnInProgress } from "./chat-footer-model";
 import { statusColor } from "./status-model";
 import { fontScale } from "./font-scale";
+import { t } from "./i18n";
 import { FixedIcon as Icon } from "./ui";
 
 // At the end of a bot's chat, once its turn has finished: which bot it is, what it needs now, and the way to its screen. Other chats get nothing
@@ -27,7 +28,7 @@ function BoundBotFooter({ botId, theme, layout, openScreen }: PluginChatFooterIt
     // In the same box as the other review cards at the end of a chat: thin border, a monochrome bot icon, the bot's name
     // and what it needs now, and a chevron at the right end. The status keeps its colour, as it carries the meaning.
     <View testID="botwise-chat-footer" style={FOOTER_INSET}>
-      <Pressable accessibilityRole="button" accessibilityLabel={`${bot.name}: ${bot.summary}. Open ${bot.name}`} onPress={() => openScreen({ screenId: "bot", params: { botId: bot.botId } })} hitSlop={6} style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 8, minHeight: layout.compact ? 40 : undefined, borderWidth: 1, borderColor: c.border, borderRadius: 10, padding: 12, backgroundColor: pressed ? c.surface1 : "transparent" })}>
+      <Pressable accessibilityRole="button" accessibilityLabel={t("{name}: {status}. Open {name}", { name: bot.name, status: bot.summary })} onPress={() => openScreen({ screenId: "bot", params: { botId: bot.botId } })} hitSlop={6} style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 8, minHeight: layout.compact ? 40 : undefined, borderWidth: 1, borderColor: c.border, borderRadius: 10, padding: 12, backgroundColor: pressed ? c.surface1 : "transparent" })}>
         <Icon name="Bot" size={15} color={c.foregroundMuted} />
         <Text style={{ flex: 1, minWidth: 0, fontSize: font(13), color: c.foregroundMuted }} numberOfLines={1}>
           <Text style={{ color: c.foreground }}>{bot.name}</Text>

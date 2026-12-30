@@ -1,8 +1,9 @@
 import type { PipelineInputs, PipelineRun } from "../shared/pipelines";
+import { t } from "./i18n";
 
 export type PendingPipelineStart = { definitionId: string; expectedDefinitionRevision: number; inputs: PipelineInputs; requestKey: string };
 export function savedPipelineStart(pending: PendingPipelineStart | null, definitionId: string, expectedDefinitionRevision: number, inputs: PipelineInputs, requestKey: string): PendingPipelineStart {
-  if (pending) throw new Error("Resolve the saved start request before starting different work.");
+  if (pending) throw new Error(t("Resolve the saved start request before starting different work."));
   return { definitionId, expectedDefinitionRevision, inputs: structuredClone(inputs), requestKey };
 }
 export function confirmedPipelineStart(pending: PendingPipelineStart | null, runs: PipelineRun[]): PipelineRun | undefined {

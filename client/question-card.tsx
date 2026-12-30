@@ -4,6 +4,7 @@ import { Text, View } from "react-native";
 import { chatItemRpc, itemAnswerRpc } from "../shared/bots";
 import type { QuestionCard as QuestionCardData } from "../shared/chat-cards";
 import { openQuestions } from "../shared/items";
+import { serverText, t } from "./i18n";
 import { QuestionCard } from "./item-view";
 import { errorText, useStyles } from "./ui";
 
@@ -17,7 +18,7 @@ export function ChatQuestionCard({ agentId, item, theme, layout }: PluginTimelin
   const current = useQuery({ queryKey: ["bots", "card-item", agentId, item.data.item], queryFn: () => read({ agentId, item: item.data.item }), refetchInterval: 15_000 });
   const answer = useMutation({ mutationFn: (input: { questionId: string; answer: string }) => answerRpc({ botId: current.data!.botId, item: item.data.item, ...input }), onSuccess: () => queryClient.invalidateQueries({ queryKey: ["bots"] }) });
   if (current.isPending) return null;
-  if (current.error) return <Text style={styles.small}>The question on item #{item.data.item} could not be loaded: {errorText(current.error)}</Text>;
+  if (current.error) return <Text style={styles.small}>{t("The question on item #{number} could not be loaded: {error}", { number: item.data.item, error: errorText(current.error) })}</Text>;
   const { item: found, botName } = current.data;
   const open = openQuestions(found);
   if (!open.length) {
@@ -25,13 +26,13 @@ export function ChatQuestionCard({ agentId, item, theme, layout }: PluginTimelin
     return (
       <View style={[styles.panel, { gap: 4 }]}>
         <Text style={styles.small}>#{found.number} {found.title}</Text>
-        <Text style={styles.body}>{last ? `${last.text} Answered: ${last.answer ?? "elsewhere"}` : "Answered."}</Text>
+        <Text style={styles.body}>{last ? t("{question} Answered: {answer}", { question: serverText(last.text), answer: last.answer ? serverText(last.answer) : t("elsewhere") }) : t("Answered.")}</Text>
       </View>
     );
   }
   return (
     <View style={{ gap: 8 }}>
-      <Text style={styles.small}>#{found.number} {found.title} · {botName} needs your decision</Text>
+      <Text style={styles.small}>#{found.number} {found.title} · {t("{name} needs your decision", { name: botName })}</Text>
       {open.map((question) => (
         <QuestionCard key={question.id} question={question} botName={botName} styles={styles} busy={answer.isPending} onAnswer={(text) => answer.mutate({ questionId: question.id, answer: text })} />
       ))}

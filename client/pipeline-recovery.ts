@@ -1,4 +1,5 @@
 import type { PipelineRun } from "../shared/pipelines";
+import { t } from "./i18n";
 
 export function pipelineRecoverySummary(run: PipelineRun) {
   const attempts = run.attempts.filter((attempt) => attempt.state === "unknown" || attempt.terminationUnconfirmed).map((attempt) => {
@@ -7,7 +8,7 @@ export function pipelineRecoverySummary(run: PipelineRun) {
       id: attempt.id, instanceId: attempt.instanceId, generation: attempt.generation,
       agentId: attempt.agentId, messageId: attempt.messageId, turnId: attempt.turnId,
       state: attempt.state, endedAt: attempt.endedAt, note: attempt.note,
-      termination: "Unconfirmed. Recorded end time is not termination proof.",
+      termination: t("Unconfirmed. Recorded end time is not termination proof."),
       canOpenAgent: run.definition.steps.some((step) => step.id === instance?.stepId && step.kind === "agent"),
     };
   });

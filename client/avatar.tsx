@@ -4,6 +4,7 @@ import { AVATAR_COLORS, type BotAvatar as BotAvatarValue, DEFAULT_AVATAR_COLOR, 
 import type { ItemStatus } from "../shared/items";
 import { type BotTemplate, TEMPLATES } from "../shared/templates";
 import { AVATAR_SVGS } from "./avatars";
+import { t } from "./i18n";
 import { type Styles, Tip } from "./ui";
 import { StatusIndicator } from "./status-indicator";
 import { hasStatusMark, itemState, type StatusState } from "./status-model";
@@ -49,23 +50,23 @@ export function templateAvatar(template: BotTemplate): BotAvatarValue {
 
 // Spoken and hovered names for the colours, in the order of AVATAR_COLORS.
 export const COLOR_NAMES = ["Sky", "White", "Lavender", "Pink", "Peach", "Butter", "Sage", "Mint", "Slate", "Charcoal", "Ink"];
-const colorName = (color: string) => COLOR_NAMES[(AVATAR_COLORS as readonly string[]).indexOf(color)] ?? color;
+const colorName = (color: string) => t(COLOR_NAMES[(AVATAR_COLORS as readonly string[]).indexOf(color)] ?? color);
 const mascotName = (mascot: string) => `${mascot[0].toUpperCase()}${mascot.slice(1)}`;
 
 export function PicturePicker({ value, onChange, styles }: { value: BotAvatarValue; onChange(avatar: BotAvatarValue): void; styles: Styles }) {
   const c = styles.colors;
   return (
     <View style={{ gap: 12 }}>
-      <View accessibilityRole="radiogroup" accessibilityLabel="Picture" style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+      <View accessibilityRole="radiogroup" accessibilityLabel={t("Picture")} style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
         {MASCOTS.map((mascot) => {
           const on = mascot === value.mascot;
           return (
             <Tip
               key={mascot}
               styles={styles}
-              tooltip={`${mascotName(mascot)}${on ? " (current)" : ""}`}
+              tooltip={on ? t("{name} (current)", { name: mascotName(mascot) }) : mascotName(mascot)}
               accessibilityRole="radio"
-              accessibilityLabel={`Picture ${mascotName(mascot)}`}
+              accessibilityLabel={t("Picture {name}", { name: mascotName(mascot) })}
               accessibilityState={{ checked: on }}
               onPress={() => onChange({ ...value, mascot })}
               style={{ borderRadius: 14, borderWidth: 2, borderColor: on ? c.accent : "transparent", padding: 2 }}
@@ -75,7 +76,7 @@ export function PicturePicker({ value, onChange, styles }: { value: BotAvatarVal
           );
         })}
       </View>
-      <View accessibilityRole="radiogroup" accessibilityLabel="Color" style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+      <View accessibilityRole="radiogroup" accessibilityLabel={t("Color")} style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
         {AVATAR_COLORS.map((color) => {
           const on = color === value.color;
           return (
@@ -83,9 +84,9 @@ export function PicturePicker({ value, onChange, styles }: { value: BotAvatarVal
               key={color}
               styles={styles}
               hoverFill={false}
-              tooltip={`${colorName(color)}${on ? " (current)" : ""}`}
+              tooltip={on ? t("{name} (current)", { name: colorName(color) }) : colorName(color)}
               accessibilityRole="radio"
-              accessibilityLabel={`Color ${colorName(color)}`}
+              accessibilityLabel={t("Color {name}", { name: colorName(color) })}
               accessibilityState={{ checked: on }}
               onPress={() => onChange({ ...value, color })}
               style={(state) => ({ width: styles.compact ? 40 : 28, height: styles.compact ? 40 : 28, borderRadius: 999, backgroundColor: color, borderWidth: on ? 3 : 1, borderColor: on ? c.accent : state.hovered ? c.foregroundMuted : c.border })}
@@ -100,5 +101,5 @@ export function PicturePicker({ value, onChange, styles }: { value: BotAvatarVal
 // An item's status mark: Needs you a slow amber spinner, Working and Waiting a fast blue one; Planned, Done and
 // Canceled draw nothing. Always shown with the status word nearby.
 export function StatusIcon({ status, styles, size = 14 }: { status: ItemStatus; styles: Styles; size?: number }) {
-  return <StatusIndicator state={itemState(status)} colors={styles.colors} size={size} label={status.replace(/_/g, " ")} />;
+  return <StatusIndicator state={itemState(status)} colors={styles.colors} size={size} label={t(status.replace(/_/g, " "))} />;
 }

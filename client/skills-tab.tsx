@@ -1,10 +1,10 @@
 import { useRpc } from "@getpaseo/plugin/client";
-import { SettingsSwitch, TextInput } from "@getpaseo/plugin/client/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, useRef } from "react";
 import { Text, View } from "react-native";
 import { type BotSkill, skillsRpc, skillChangeRpc, skillPreviewRpc, type SkillChange } from "../shared/workflows";
-import { Button, errorText, Field, type Styles } from "./ui";
+import { serverText, t } from "./i18n";
+import { Button, errorText, Field, FormSwitch, type Styles, TextInput } from "./ui";
 import { skillDescription } from "../shared/skill-catalog";
 
 export function SkillsTab({ botId, styles }: { botId: string; styles: Styles }) {
@@ -26,29 +26,29 @@ export function SkillsTab({ botId, styles }: { botId: string; styles: Styles }) 
   const load = useMutation({ mutationFn: async () => { const generation = importGeneration.current; return { value: await preview({ source }), generation }; }, onSuccess: ({ value, generation }) => { if (generation !== importGeneration.current) return; setSelected(null); setId(""); setText(value.text); setImported(value.source); setEditing(true); setImporting(false); } });
   const edit = (skill: BotSkill) => { importGeneration.current++; setImporting(false); setSelected(skill); setId(skill.id); setText(skill.text); setImported(""); setEditing(true); };
   return <View style={{ gap: 20 }}>
-    <View style={styles.spread}><View style={{ flex: 1, gap: 4 }}><Text style={styles.section}>Private Skills</Text><Text style={styles.muted}>Reusable workflows, available only to this bot.</Text></View><View style={styles.row}><Button label="Import" kind="quiet" styles={styles} disabled={editing || save.isPending || load.isPending} onPress={() => setImporting(!importing)} /><Button label="New Skill" icon="Plus" styles={styles} disabled={editing || save.isPending || load.isPending} onPress={() => { importGeneration.current++; setSelected(null); setId(""); setText(""); setImported(""); setEditing(true); setImporting(false); }} /></View></View>
-    {query.isPending ? <Text style={styles.muted}>Loading Skills…</Text> : query.error ? <Text style={styles.danger}>{errorText(query.error)}</Text> : query.data.skills.length === 0 ? <Text style={styles.muted}>No Skills yet. Add a workflow to reuse it across this bot's chats.</Text> : query.data.skills.map((skill) => <View key={skill.id} style={styles.listRow}>
-      <SettingsSwitch label={skill.id} value={skill.enabled} disabled={save.isPending || selected?.id === skill.id} onValueChange={(enabled) => save.mutate({ action: "toggle", id: skill.id, enabled, revision: skill.revision })} />
+    <View style={[styles.spread, { flexWrap: "wrap" }]}><View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 220, gap: 4 }}><Text style={styles.section}>{t("Private Skills")}</Text><Text style={styles.muted}>{t("Reusable workflows, available only to this bot.")}</Text></View><View style={styles.row}><Button label={t("Import")} kind="quiet" flush="start" styles={styles} disabled={editing || save.isPending || load.isPending} onPress={() => setImporting(!importing)} /><Button label={t("New Skill")} icon="Plus" styles={styles} disabled={editing || save.isPending || load.isPending} onPress={() => { importGeneration.current++; setSelected(null); setId(""); setText(""); setImported(""); setEditing(true); setImporting(false); }} /></View></View>
+    {query.isPending ? <Text style={styles.muted}>{t("Loading Skills…")}</Text> : query.error ? <Text style={styles.danger}>{errorText(query.error)}</Text> : query.data.skills.length === 0 ? <Text style={styles.muted}>{t("No Skills yet. Add a workflow to reuse it across this bot's chats.")}</Text> : query.data.skills.map((skill) => <View key={skill.id} style={styles.listRow}>
+      <FormSwitch label={skill.id} value={skill.enabled} disabled={save.isPending || selected?.id === skill.id} onValueChange={(enabled) => save.mutate({ action: "toggle", id: skill.id, enabled, revision: skill.revision })} />
       <Text style={styles.muted}>{skillDescription(skill.text)}</Text>
       <View style={styles.row}>
-        <Button label="Edit" kind="quiet" styles={styles} disabled={editing || save.isPending || load.isPending} onPress={() => edit(skill)} />
-        {skill.canRestore ? <Button label="Restore previous" kind="quiet" styles={styles} disabled={save.isPending || editing} hint={editing ? "Save or cancel your current draft first" : undefined} onPress={() => save.mutate({ action: "restore", id: skill.id, revision: skill.revision })} /> : null}
-        <Button label={confirmDelete === skill.id ? "Confirm move to trash" : "Move to trash"} kind="quiet" styles={styles} disabled={save.isPending || editing} hint={editing ? "Save or cancel your current draft first" : undefined} onPress={() => confirmDelete === skill.id ? save.mutate({ action: "delete", id: skill.id, revision: skill.revision }) : setConfirmDelete(skill.id)} />
+        <Button label={t("Edit")} kind="quiet" flush="start" styles={styles} disabled={editing || save.isPending || load.isPending} onPress={() => edit(skill)} />
+        {skill.canRestore ? <Button label={t("Restore previous")} kind="quiet" styles={styles} disabled={save.isPending || editing} hint={editing ? t("Save or cancel your current draft first") : undefined} onPress={() => save.mutate({ action: "restore", id: skill.id, revision: skill.revision })} /> : null}
+        <Button label={t(confirmDelete === skill.id ? "Confirm move to trash" : "Move to trash")} kind="quiet" styles={styles} disabled={save.isPending || editing} hint={editing ? t("Save or cancel your current draft first") : undefined} onPress={() => confirmDelete === skill.id ? save.mutate({ action: "delete", id: skill.id, revision: skill.revision }) : setConfirmDelete(skill.id)} />
       </View>
     </View>)}
-    {importing ? <Field label="Import source" styles={styles} help="Copies SKILL.md text only, never scripts or assets. Use a host folder or GitHub source; for skills.sh, open its GitHub link first.">
-      <TextInput accessibilityLabel="Skill import source" style={styles.input} value={source} onChangeText={setSource} autoCapitalize="none" placeholder="https://github.com/owner/repo/blob/commit/skill/SKILL.md" />
-      <Button label={load.isPending ? "Loading preview…" : "Preview import"} styles={styles} disabled={!source.trim() || load.isPending || editing || save.isPending} onPress={() => load.mutate()} />
+    {importing ? <Field label={t("Import source")} styles={styles} help={t("Copies SKILL.md text only, never scripts or assets. Use a host folder or GitHub source; for skills.sh, open its GitHub link first.")}>
+      <TextInput styles={styles} accessibilityLabel={t("Skill import source")} style={styles.input} value={source} onChangeText={setSource} autoCapitalize="none" placeholder="https://github.com/owner/repo/blob/commit/skill/SKILL.md" />
+      <Button label={t(load.isPending ? "Loading preview…" : "Preview import")} styles={styles} disabled={!source.trim() || load.isPending || editing || save.isPending} onPress={() => load.mutate()} />
       {load.error ? <Text style={styles.danger}>{errorText(load.error)}</Text> : null}
-      <Button label="Cancel import" kind="quiet" styles={styles} onPress={() => { importGeneration.current++; setImporting(false); }} />
+      <Button label={t("Cancel import")} kind="quiet" flush="start" styles={styles} onPress={() => { importGeneration.current++; setImporting(false); }} />
     </Field> : null}
-    {editing ? <Field label={selected ? `Edit ${selected.id}` : "New Skill"} styles={styles} help="Review the workflow before saving. Saving does not run it.">
-      <TextInput accessibilityLabel="Skill identifier" style={styles.input} value={id} onChangeText={setId} editable={!selected} autoCapitalize="none" placeholder="release-review" />
-      {imported ? <Text style={styles.small}>{imported}</Text> : null}
-      <TextInput accessibilityLabel="Skill text" style={[styles.editor, { minHeight: 180 }]} value={text} onChangeText={setText} multiline maxLength={32_000} placeholder="# Release review" />
+    {editing ? <Field label={selected ? t("Edit {name}", { name: selected.id }) : t("New Skill")} styles={styles} help={t("Review the workflow before saving. Saving does not run it.")}>
+      <TextInput styles={styles} accessibilityLabel={t("Skill identifier")} style={styles.input} value={id} onChangeText={setId} editable={!selected} autoCapitalize="none" placeholder="release-review" />
+      {imported ? <Text style={styles.small}>{serverText(imported)}</Text> : null}
+      <TextInput styles={styles} accessibilityLabel={t("Skill text")} style={[styles.editor, { minHeight: 180 }]} value={text} onChangeText={setText} multiline maxLength={32_000} placeholder={t("# Release review")} />
       <View style={styles.row}>
-        <Button label={save.isPending ? "Saving…" : "Save Skill"} styles={styles} disabled={!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id) || !text.trim() || save.isPending} onPress={() => save.mutate({ action: "save", id, text, revision: selected?.revision ?? "" })} />
-        <Button label="Cancel edit" kind="quiet" styles={styles} onPress={() => { setSelected(null); setId(""); setText(""); setEditing(false); }} />
+        <Button label={t(save.isPending ? "Saving…" : "Save Skill")} styles={styles} disabled={!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id) || !text.trim() || save.isPending} onPress={() => save.mutate({ action: "save", id, text, revision: selected?.revision ?? "" })} />
+        <Button label={t("Cancel edit")} kind="quiet" styles={styles} onPress={() => { setSelected(null); setId(""); setText(""); setEditing(false); }} />
       </View>
     </Field> : null}
     {save.error ? <Text style={styles.danger}>{errorText(save.error)}</Text> : null}

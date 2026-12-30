@@ -1,5 +1,6 @@
 import type { BotChat } from "../shared/bots";
 import { chatStatus, CHAT_STATE_LABELS } from "../shared/chat-state";
+import { t } from "./i18n";
 
 // The chat's own name. Botwise titles chats "<bot> · Home Chat" or "<bot> · #eng"; the bot is already on the row, so
 // that prefix is dropped.
@@ -12,6 +13,12 @@ export function chatTitle(chat: BotChat): string {
   return title || "New chat";
 }
 
+// Kept apart from chatTitle, which fills the rename box and so can be saved.
+export function shownChatTitle(chat: BotChat): string {
+  const title = chatTitle(chat);
+  return title === "Home Chat" || title === "New chat" ? t(title) : title;
+}
+
 export type ChatTone = "warning" | "danger" | "active" | "muted";
 
 export function inactiveChat(chat: Pick<BotChat, "status" | "needsYou" | "requiresAttention" | "attentionReason">, attention = false): boolean {
@@ -20,10 +27,10 @@ export function inactiveChat(chat: Pick<BotChat, "status" | "needsYou" | "requir
 
 // The row's second line: the bot, then only a state worth reading. An idle chat says nothing about its state.
 export function chatState(chat: BotChat): { text: string; tone: ChatTone } {
-  const from = chat.source === "env" ? " · from outside" : "";
+  const from = chat.source === "env" ? ` · ${t("from outside")}` : "";
   const state = chatStatus(chat);
   const tone = state === "needs_input" ? "warning" : state === "failed" ? "danger" : state === "done" ? "muted" : "active";
-  return { text: `${chat.botName} · ${CHAT_STATE_LABELS[state]}${from}`, tone };
+  return { text: `${chat.botName} · ${t(CHAT_STATE_LABELS[state])}${from}`, tone };
 }
 
 // The Bots heading's counts. A chat waiting on work it started is busy, so it counts as working, never as waiting for you.
@@ -37,12 +44,12 @@ export function headerCounts(chats: readonly BotChat[]): { needsYou: number; fai
 export function shortAge(iso: string, now = Date.now()): string {
   const minutes = Math.max(0, Math.floor((now - Date.parse(iso)) / 60_000));
   if (Number.isNaN(minutes)) return "";
-  if (minutes < 1) return "now";
-  if (minutes < 60) return `${minutes}m`;
+  if (minutes < 1) return t("now");
+  if (minutes < 60) return t("{count}m", { count: minutes });
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h`;
+  if (hours < 24) return t("{count}h", { count: hours });
   const days = Math.floor(hours / 24);
-  return days < 7 ? `${days}d` : `${Math.floor(days / 7)}w`;
+  return days < 7 ? t("{count}d", { count: days }) : t("{count}w", { count: Math.floor(days / 7) });
 }
 
 const PROVIDERS: Record<string, string> = { claude: "Claude Code", codex: "Codex", opencode: "OpenCode", copilot: "Copilot", gemini: "Gemini" };
@@ -70,13 +77,13 @@ export function chatTooltip(chat: BotChat, place: RowPlace | null, preview: stri
   const runtime = [providerName(chat.provider), modelName(chat.model)].filter(Boolean).join(" · ");
   const where = place ? [...new Set([place.project, place.branch ?? place.workspace].filter((part): part is string => Boolean(part)))].join(" · ") : "";
   return [
-    chatTitle(chat),
-    chat.automationId ? `${chat.runs} ${chat.runs === 1 ? "run" : "runs"}, one tab each` : "",
-    `${state.text} · ${age === "now" ? "updated just now" : `updated ${age} ago`}`,
-    chat.pending > 1 ? `${chat.pending} requests waiting for your approval` : "",
+    shownChatTitle(chat),
+    chat.automationId ? t(chat.runs === 1 ? "{count} run, one tab each" : "{count} runs, one tab each", { count: chat.runs }) : "",
+    `${state.text} · ${age === t("now") ? t("updated just now") : t("updated {age} ago", { age })}`,
+    chat.pending > 1 ? t("{count} requests waiting for your approval", { count: chat.pending }) : "",
     runtime,
     where,
-    place && (place.additions || place.deletions) ? `+${place.additions} −${place.deletions} lines changed` : "",
+    place && (place.additions || place.deletions) ? t("{diff} lines changed", { diff: `+${place.additions} −${place.deletions}` }) : "",
     preview ? `“${preview.length > 110 ? `${preview.slice(0, 109).trimEnd()}…` : preview}”` : "",
   ]
     .filter(Boolean)
@@ -91,14 +98,14 @@ export type ChatMenuAction = { id: string; icon: string; label: string; hint: st
 export function chatMenuActions(chat: BotChat, deps: { openChat(): void; openAgent?(agentId: string): void; openScreen(input: { screenId: string; params?: Record<string, string> }): void; copy(text: string, what: string): void; archive(): Promise<void>; pin?(pinned: boolean): Promise<void>; rename?(): void }): ChatMenuAction[] {
   const runs = Boolean(chat.automationId);
   return [
-    runs ? { id: "open", icon: "MessageSquare", label: "Open runs", hint: "Open this automation's workspace; each run is a tab", run: deps.openChat } : { id: "open", icon: "MessageSquare", label: "Open chat", hint: "Open this chat in its workspace", run: deps.openChat },
-    ...(runs && deps.openAgent ? chat.olderWorkspaces.map((older) => ({ id: `older:${older.workspaceId}`, icon: "History", label: `Older runs: ${older.title ?? older.workspaceId}`, hint: "Open a workspace that holds earlier runs of this automation", run: () => deps.openAgent!(older.agentId) })) : []),
-    ...(deps.pin ? [{ id: "pin", icon: chat.pinned ? "PinOff" : "Pin", label: chat.pinned ? "Unpin chat" : "Pin chat", hint: chat.pinned ? "Let this chat move with the others again" : "Keep this chat at the top of the list", run: () => deps.pin!(!chat.pinned) }] : []),
-    ...(deps.rename ? [{ id: "rename", icon: "Pencil", label: "Rename chat", hint: "Give this chat your own name in Botwise", run: deps.rename }] : []),
-    { id: "bot", icon: "Bot", label: `Open ${chat.botName}`, hint: `Open ${chat.botName}'s page: items, automations and settings`, run: () => deps.openScreen({ screenId: "bot", params: { botId: chat.botId } }) },
-    { id: "chats", icon: "MessagesSquare", label: `All ${chat.botName} chats`, hint: `Every chat ${chat.botName} has had`, run: () => deps.openScreen({ screenId: "bot", params: { botId: chat.botId, tab: "chats" } }) },
-    { id: "settings", icon: "Settings", label: "Bot settings", hint: `${chat.botName}'s workers, notifications, who can ask and more`, run: () => deps.openScreen({ screenId: "bot", params: { botId: chat.botId, tab: "settings" } }) },
-    { id: "copy", icon: "Copy", label: "Copy chat ID", hint: "Copy this chat's ID, for the paseo CLI or a bug report", run: () => deps.copy(chat.agentId, "Chat ID") },
-    ...(runs ? [] : [{ id: "archive", icon: "Archive", label: "Archive chat", hint: "Remove this chat from the list; it stays in History", danger: true, run: deps.archive }]),
+    runs ? { id: "open", icon: "MessageSquare", label: t("Open runs"), hint: t("Open this automation's workspace; each run is a tab"), run: deps.openChat } : { id: "open", icon: "MessageSquare", label: t("Open chat"), hint: t("Open this chat in its workspace"), run: deps.openChat },
+    ...(runs && deps.openAgent ? chat.olderWorkspaces.map((older) => ({ id: `older:${older.workspaceId}`, icon: "History", label: t("Older runs: {name}", { name: older.title ?? older.workspaceId }), hint: t("Open a workspace that holds earlier runs of this automation"), run: () => deps.openAgent!(older.agentId) })) : []),
+    ...(deps.pin ? [{ id: "pin", icon: chat.pinned ? "PinOff" : "Pin", label: t(chat.pinned ? "Unpin chat" : "Pin chat"), hint: t(chat.pinned ? "Let this chat move with the others again" : "Keep this chat at the top of the list"), run: () => deps.pin!(!chat.pinned) }] : []),
+    ...(deps.rename ? [{ id: "rename", icon: "Pencil", label: t("Rename chat"), hint: t("Give this chat your own name in Botwise"), run: deps.rename }] : []),
+    { id: "bot", icon: "Bot", label: t("Open {name}", { name: chat.botName }), hint: t("Open {name}'s page: items, automations and settings", { name: chat.botName }), run: () => deps.openScreen({ screenId: "bot", params: { botId: chat.botId } }) },
+    { id: "chats", icon: "MessagesSquare", label: t("All {name} chats", { name: chat.botName }), hint: t("Every chat {name} has had", { name: chat.botName }), run: () => deps.openScreen({ screenId: "bot", params: { botId: chat.botId, tab: "chats" } }) },
+    { id: "settings", icon: "Settings", label: t("Bot settings"), hint: t("{name}'s workers, notifications, who can ask and more", { name: chat.botName }), run: () => deps.openScreen({ screenId: "bot", params: { botId: chat.botId, tab: "settings" } }) },
+    { id: "copy", icon: "Copy", label: t("Copy chat ID"), hint: t("Copy this chat's ID, for the paseo CLI or a bug report"), run: () => deps.copy(chat.agentId, "Chat ID") },
+    ...(runs ? [] : [{ id: "archive", icon: "Archive", label: t("Archive chat"), hint: t("Remove this chat from the list; it stays in History"), danger: true, run: deps.archive }]),
   ];
 }

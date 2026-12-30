@@ -1,5 +1,6 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { AccessibilityInfo, Animated, AppState, Easing, Platform, View } from "react-native";
+import { t } from "./i18n";
 import { hasStatusMark, STATUS_MOTION, statusMarkColor, type StatusState } from "./status-model";
 
 type Colors = Parameters<typeof statusMarkColor>[0];
@@ -48,7 +49,7 @@ export function StatusIndicator({ state, colors, size = 12, label }: { state: St
   // when the box is); a settled state keeps the box, label and test id but draws nothing.
   const ring = Math.min(size, 8);
   const circle = { position: "absolute" as const, width: ring, height: ring, borderRadius: ring, borderWidth: 1.5 };
-  return <View testID={`botwise-status-${state}`} accessible accessibilityRole="image" accessibilityLabel={label ?? motion.label} style={{ width: size, height: size, flexShrink: 0, alignItems: "center", justifyContent: "center" }}>
+  return <View testID={`botwise-status-${state}`} accessible accessibilityRole="image" accessibilityLabel={label ?? t(motion.label)} style={{ width: size, height: size, flexShrink: 0, alignItems: "center", justifyContent: "center" }}>
     {hasStatusMark(state) ? <>
       <View style={{ ...circle, borderColor: color, opacity: 0.3 }} />
       <Animated.View style={{ ...circle, borderColor: "transparent", borderTopColor: color, transform: [{ rotate: rotation.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "360deg"] }) }] }} />

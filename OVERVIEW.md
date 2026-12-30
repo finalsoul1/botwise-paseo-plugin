@@ -196,3 +196,11 @@ In an owner-started bot chat choose **+ → Botwise specialist**, pick a differe
 ## Teams
 
 In **Bots → Teams & library**, save a lead, one to four specialists and standing instructions. Each question starts a read-only Claude workflow in the lead's folder. This uses your provider allowance. Each member gets its own frozen instructions, private enabled Skills and enabled memory. The team shares the question and excerpts (up to 2,000 characters per entry) from the last two rounds, including replies. The lead combines this round’s reports after all specialists finish. Inspect individual responses, failures and the combined answer here. Use Runs for cancellation, recovery and older rounds. The team view shows ten rounds per team. Create another team to change participants without exposing old rounds. A paused or unavailable member blocks new work.
+
+## Apps and Library
+
+In **Bots → Teams & library → Apps**, pick a bot. The native Slack, GitHub and Jira switches use that bot's existing connector settings. Set up accounts and channels, repositories or projects in **Set up connections & scopes**. Switching off inbound access does not remove the connection from other bots. Native switches do not grant general API access.
+
+For other apps, add a trusted MCP server in Manage MCP servers. Enable it on the source bot. In **Library**, select the source bot, inspect an enabled Skill or server and publish a named snapshot. Choose a different bot and enable the entry. This grants the whole server account, not selected tools. No cloud catalog or new login is required. Snapshots include the server configuration and credentials, stored in a separate owner-only file. Removing a private original never changes a snapshot. Remove a snapshot to revoke it for all recipients. Reopen existing conversations after changing server access. Already opened processes and information already supplied to a model cannot be recalled.
+
+Shared entries are for owner-started bot chats only. Workers, automations, delegated bots and external messages do not get these grants. A private entry with the same name wins even when disabled. Private edits never update library copies. Remove and republish to share new content, then explicitly grant it again.

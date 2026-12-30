@@ -1,3 +1,4 @@
+import { LibraryPanel } from "./library";
 import { type PluginScreenProps, useRpc } from "@getpaseo/plugin/client";
 import { ScrollView, SettingsSwitch, TextInput } from "@getpaseo/plugin/client/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -11,7 +12,8 @@ export function CrewScreen({ theme, layout, go }: Props) {
   const styles = useStyles(theme, layout.compact);
   const [page, show] = useState("Teams");
   return <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
-    <View style={styles.row}>{["Teams"].map(label => <Button key={label} label={label} styles={styles} kind={page === label ? "primary" : "secondary"} onPress={() => show(label)} />)}</View>
+    <View style={styles.row}>{["Teams", "Apps", "Library"].map(label => <Button key={label} label={label} styles={styles} kind={page === label ? "primary" : "secondary"} onPress={() => show(label)} />)}</View>
+    {page === "Apps" || page === "Library" ? <LibraryPanel styles={styles} apps={page === "Apps"} open={(botId,section) => go({screenId:"bot",params:{ botId,section,tab:section === "connectors" ? "settings" : "knowledge" }})} /> : null}
     {page === "Teams" ? <Discussion styles={styles} go={go} /> : null}
   </ScrollView>;
 }

@@ -1,3 +1,4 @@
+import { learnRpc, specialistSource } from "./shared/crew";
 import type { PluginClientContext, PluginScreenProps } from "@getpaseo/plugin/client";
 import { BotsAttention } from "./client/attention-block";
 import { BotChatsSection, OpenChatScreen } from "./client/bot-chats";
@@ -72,6 +73,11 @@ export default function contribute(client: PluginClientContext) {
     }),
   ];
   // Apps older than these contribution points lack the methods; Botwise works without them.
+  if (client.addAttachmentSource) removers.push(client.addAttachmentSource(specialistSource));
+  if (client.addSlashCommand) removers.push(client.addSlashCommand({
+    name: "learn", description: "Propose a private Skill from completed bot work", argumentHint: "[focus]", context: "agent",
+    async onSubmit({ agent, args, rpc }) { await rpc(learnRpc, { agentId: agent.id, focus: args }); },
+  }));
   if (typeof client.addComposerItem === "function") removers.push(client.addComposerItem({ id: "bot", Component: ComposerBotPicker }));
   if (typeof client.addWorkspaceRowBadgeItem === "function") removers.push(client.addWorkspaceRowBadgeItem({ id: "bot", title: "Bot", icon: "Bot", Component: WorkspaceBotBadge }));
   if (client.addChatFooterItem) removers.push(client.addChatFooterItem({ id: "bot", Component: BotChatFooter }));

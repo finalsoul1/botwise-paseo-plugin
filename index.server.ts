@@ -1,3 +1,5 @@
+import { learnRpc, specialistsRpc } from "./shared/crew";
+import { learnFromChat, requireOwner, specialistItems } from "./server/crew";
 import { ChatModels } from "./server/chat-model";
 import { chatModelRpc } from "./shared/chat-model";
 import { classifyMessage, writeDraft } from "./server/drafts";
@@ -358,6 +360,11 @@ export default function contribute(server: PluginServerContext) {
     if (!found) return { url: null };
     const port = await webhookListener(bots).start();
     return { url: `http://127.0.0.1:${port}${found.path}` };
+  });
+  server.handle(learnRpc, async ({ agentId, focus }, context) => learnFromChat(await getStore(), context.paseo, context, agentId, focus));
+  server.handle(specialistsRpc, async ({ query }, context) => {
+    requireOwner(context);
+    return specialistItems(await (await getStore()).list(), query);
   });
   server.handle(chatModelRpc, async (input,context)=>{
     if (!ownerContext(context)) throw new Error("Use a verified owner session to change models.");

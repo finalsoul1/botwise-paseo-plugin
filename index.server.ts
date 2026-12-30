@@ -1,4 +1,6 @@
-import { writeDraft } from "./server/drafts";
+import { ChatModels } from "./server/chat-model";
+import { chatModelRpc } from "./shared/chat-model";
+import { classifyMessage, writeDraft } from "./server/drafts";
 import { Routes, fingerprint, specialist } from "./server/observation-routing";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -259,14 +261,23 @@ export default function contribute(server: PluginServerContext) {
     }
   }
 
+  let rotation = 0;
   const scheduler = new Scheduler({
     listBots: async () => (await getStore()).list(),
     automations: { list: async (botId: string) => (await getStores()).automations.list(botId) } as AutomationStore,
     runAutomation,
     drafts: async bots => {
       if (!background) return;
-      const service = new Priorities(await getStore());
-      for (const bot of bots) if (bot.enabled && !stopping) await service.draft(bot.id, writeDraft);
+      const service = (await getStores()).connectors.priorities();
+      const start = rotation++ % Math.max(1,bots.length);
+      const ordered = [...bots.slice(start),...bots.slice(0,start)];
+      for (const phase of ["draft","infer"]) for (const bot of ordered) {
+        if (!bot.enabled || stopping) continue;
+        try {
+          if (phase === "draft") await service.draft(bot.id,writeDraft);
+          else await service.infer(bot.id,classifyMessage);
+        } catch { log(`botwise: ${phase} unavailable for ${bot.id}. Inspect Today and Claude sign-in.`); }
+      }
     },
     lookAround: async (paseo, bot) => {
       const { bots, automations, items } = await getStores();
@@ -348,6 +359,12 @@ export default function contribute(server: PluginServerContext) {
     const port = await webhookListener(bots).start();
     return { url: `http://127.0.0.1:${port}${found.path}` };
   });
+  server.handle(chatModelRpc, async (input,context)=>{
+    if (!ownerContext(context)) throw new Error("Use a verified owner session to change models.");
+    const models=new ChatModels(await getStore());
+    if (input.action!=="list") await models.change(context.paseo,input);
+    return models.list(context.paseo,input.botId,input.agentId);
+  });
   server.handle(prioritiesRpc, async (input, context) => {
     if (!ownerContext(context)) {
       if (input.action !== "list") throw new Error("This action needs a verified owner session.");
@@ -355,6 +372,7 @@ export default function contribute(server: PluginServerContext) {
     }
     const { bots, connectors } = await getStores();
     const service = connectors.priorities();
+    if (input.action==="settings" && input.expectedRevision===undefined) throw new Error("Reload Today to use the latest settings controls.");
     await service.apply(input);
     return bots.serialize(async () => ({ available: true, bots: await service.settings(), rows: await service.rows() }));
   });
@@ -433,6 +451,9 @@ export default function contribute(server: PluginServerContext) {
       refreshFor(agent, paseo);
       if (isPipelineAgent(agent.metadata)) { await (await getPipelineRuntime()).beginTurn(agent, turnId); return; }
       const bound = binding(agent.metadata);
+      if (bound && turnId && !agent.background && ownerStarted(bound,agent.metadata)) {
+        await new ChatModels(await getStore()).begin(bound.botId,agent.id,turnId);
+      }
       if (bound && bound.source !== "look" && bound.source !== "tidy") progress(bound.botId, agent.id, turnId ?? randomUUID(), "started");
       const metadata = agent.metadata[BOT_METADATA_KEY];
       if (bound && metadata && typeof metadata === "object" && !Array.isArray(metadata)) {
@@ -448,6 +469,9 @@ export default function contribute(server: PluginServerContext) {
       if (bound && bound.source !== "look" && bound.source !== "tidy") progress(bound.botId, agent.id, turnId ?? randomUUID(), outcome.kind);
       if (!bound || bound.source === "look" || bound.source === "tidy") return;
       const bots = await getStore();
+      if (background && turnId && outcome.kind==="failed" && outcome.error.code==="rate_limit" && !agent.background && ownerStarted(bound,agent.metadata)) {
+        await new ChatModels(bots).onFailure(background,bound.botId,agent.id,turnId,outcome.error.code).catch(()=>log("botwise: model fallback not confirmed. Inspect the chat before switching."));
+      }
       await new WorkerStore(bots, (await getStores()).items, {
         homeChat: (bot) => ensureHomeChat(services, paseo, bot),
         send: (agentId, text, messageId) => paseo.agents.ref(agentId).send(text, { sourceAgentId: agent.id, messageId, activeTurnBehavior: "queue" }).then(() => undefined),

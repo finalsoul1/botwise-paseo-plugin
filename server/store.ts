@@ -1,3 +1,4 @@
+import { intelligence } from "./intelligence";
 import { createHash, randomBytes } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -102,6 +103,27 @@ export class BotStore {
       bot.unreadResult = null;
       await this.writeAtomic(join(this.dir(id), "bot.json"), `${JSON.stringify(bot, null, 2)}\n`);
     });
+  }
+
+  // Advance before changing the bot so a revoke-and-restore never reuses earlier evidence.
+  private async invalidateEvidence(before: Bot, after: Bot) {
+    const scope = (bot:Bot) => JSON.stringify([bot.enabled,bot.provider,bot.model,bot.memoryEnabled,bot.connectors.github,bot.connectors.jira]);
+    if (scope(before)===scope(after)) return;
+    const path=join(this.dir(before.id),"intelligence.json");
+    const raw=await readJson(path,z.unknown(),null);
+    if (!raw) return;
+    const data=intelligence.parse(raw);
+    data.scopeRevision++;
+    data.revision++;
+    data.briefs=[];
+    if (!after.enabled || !after.memoryEnabled || before.provider!==after.provider || before.model!==after.model) {
+      data.epoch++;
+      data.candidates=[];
+      data.conversations=[];
+      data.semantic=false;
+      data.sources.conversations=false;
+    }
+    await this.writeAtomic(path,JSON.stringify(data),0o600);
   }
 
   private invalidateTidy(before: Bot, after: Bot): void {
@@ -238,6 +260,7 @@ export class BotStore {
         const existing = await this.get(fields.id);
         if (expectedUpdatedAt !== undefined && existing.updatedAt !== expectedUpdatedAt) throw new Error("Bot settings changed elsewhere. Your draft is kept. Reload this page and review the latest settings before saving.");
         const bot = botSchema.parse({ ...existing, ...botFields, cwd: cwd?.trim() || existing.cwd, id: existing.id, createdAt: existing.createdAt, updatedAt: stamp });
+        await this.invalidateEvidence(existing,bot);
         this.invalidateTidy(existing, bot);
         await this.writeAtomic(join(this.dir(bot.id), "bot.json"), `${JSON.stringify(bot, null, 2)}\n`);
         return bot;
@@ -272,6 +295,7 @@ export class BotStore {
         if (!/^[a-z0-9][a-z0-9-]{0,39}$/i.test(slack.handle)) throw new Error("Start the Slack handle with a letter or digit. Use only letters, digits and hyphens.");
         if ((await this.list()).some((other) => other.id !== id && other.connectors.slack?.on && other.connectors.slack.handle.toLowerCase() === slack.handle.toLowerCase())) throw new Error("Another bot uses this Slack handle. Choose a different handle.");
       }
+      await this.invalidateEvidence(existing,bot);
       this.invalidateTidy(existing, bot);
       await this.writeAtomic(join(this.dir(id), "bot.json"), `${JSON.stringify(bot, null, 2)}\n`);
       return bot;

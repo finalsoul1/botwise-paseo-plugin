@@ -1,3 +1,4 @@
+import { collectBriefing } from "../briefing";
 import { randomBytes, randomUUID } from "node:crypto";
 import { codeMessage, pairingCandidate, recoverMessages, slackContext } from "./slack-intake";
 import { call } from "./slack";
@@ -156,7 +157,7 @@ export class Connectors {
     });
   }
 
-  priorities() { return new Priorities(this.deps.bots, this.deps.vault); }
+  priorities() { return new Priorities(this.deps.bots, this.deps.vault, request=>collectBriefing({...request,bots:this.deps.bots,fetcher:this.fetcher,token:auth=>this.githubToken(auth)})); }
 
   private get fetcher(): Fetch {
     return this.deps.fetcher ?? fetch;

@@ -18,7 +18,7 @@ it.skipIf(!process.env.PLAYWRIGHT_MODULE || !process.env.BOTWISE_UI_RUNTIME || !
   const browser = await require(process.env.PLAYWRIGHT_MODULE!).chromium.launch();
   try {
     const bots = new BotStore(folder);
-    await bots.save({ name: "Reporter", purpose: "Test", provider: "claude", model: "test", modeId: null, enabled: true });
+    const bot = await bots.save({ name: "Reporter", purpose: "Test", provider: "claude", model: "test", modeId: null, enabled: true });
     const page = await browser.newPage({ viewport: { width: 360, height: 820 } });
     page.setDefaultTimeout(4000);
     await page.exposeFunction("fixture", async (input: unknown) => {
@@ -48,5 +48,14 @@ it.skipIf(!process.env.PLAYWRIGHT_MODULE || !process.env.BOTWISE_UI_RUNTIME || !
     await click("Delete commitment");
     await page.getByText("No priorities due.", { exact:false }).waitFor();
     expect(await new Priorities(bots).rows()).toEqual([]);
+    const service = new Priorities(bots);
+    await service.apply({action:"settings",botId:bot.id,enabled:true,capture:true,semantic:true,slack:false});
+    const text="The board expects my migration report by Friday";
+    await service.capture(bot.id,"chat","turn",{type:"user_message",author:{accountId:"owner"},clientMessageId:"m",text},"m");
+    await service.infer(bot.id,async()=>JSON.stringify({title:"Migration report",evidence:text,when:"Friday"}));
+    await open();
+    await click("Accept");
+    await page.getByText("Edit",{exact:true}).waitFor();
+    expect((await service.rows())[0].candidate).not.toBe(true);
   } finally { await browser.close(); await rm(folder, { recursive:true, force:true }); }
 });

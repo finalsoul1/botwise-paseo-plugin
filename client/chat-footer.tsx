@@ -1,3 +1,4 @@
+import { ChatModel } from "./chat-model";
 import { type PluginChatFooterItemProps, useAgent, useSubscription } from "@getpaseo/plugin/client";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
@@ -5,7 +6,7 @@ import { attentionSubscription, type BotAttention } from "../shared/bots";
 import { boundBotOf, chatFooterBot, FOOTER_INSET, turnInProgress } from "./chat-footer-model";
 import { statusColor } from "./status-model";
 import { fontScale } from "./font-scale";
-import { FixedIcon as Icon } from "./ui";
+import { FixedIcon as Icon, useStyles } from "./ui";
 
 // At the end of a bot's chat, once its turn has finished: which bot it is, what it needs now, and the way to its screen. Other chats get nothing
 // and open no subscription.
@@ -15,7 +16,8 @@ export function BotChatFooter(props: PluginChatFooterItemProps) {
   return botId && !turnInProgress(status) ? <BoundBotFooter {...props} botId={botId} /> : null;
 }
 
-function BoundBotFooter({ botId, theme, layout, openScreen }: PluginChatFooterItemProps & { botId: string }) {
+function BoundBotFooter({ botId, agentId, theme, layout, openScreen }: PluginChatFooterItemProps & { botId: string }) {
+  const styles = useStyles(theme,layout.compact);
   const [bots, setBots] = useState<BotAttention[] | null>(null);
   useSubscription(attentionSubscription, {}, (event) => setBots(event.bots));
   const bot = chatFooterBot(botId, bots);
@@ -36,6 +38,7 @@ function BoundBotFooter({ botId, theme, layout, openScreen }: PluginChatFooterIt
         </Text>
         <Icon name="ChevronRight" size={15} color={c.foregroundMuted} />
       </Pressable>
+      <ChatModel key={agentId} botId={botId} agentId={agentId} styles={styles} />
     </View>
   );
 }
